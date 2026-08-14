@@ -61,7 +61,6 @@
         .hide-scrollbar::-webkit-scrollbar { display: none; }
         .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         
-        /* Toast Animation */
         @keyframes toastSlide { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
         .toast-enter { animation: toastSlide 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
     </style>
@@ -91,7 +90,6 @@
     </script>
 
     <script type="text/babel">
-        // --- Core Utilities ---
         const generateId = () => Math.random().toString(36).substr(2, 9);
         const createDefaultSets = (count) => Array.from({ length: count }, (_, i) => ({ id: generateId(), weight: "", reps: "", rpe: 7, completed: false }));
 
@@ -149,11 +147,10 @@
             meal1: { enabled: true, time: '16:00' },
             meal2: { enabled: true, time: '20:30' },
             workout: { enabled: true, time: '18:00' },
-            water: { enabled: true, interval: 2 }, // hours
+            water: { enabled: true, interval: 2 },
             sleep: { enabled: true, time: '22:00' }
         };
 
-        // --- CALCULATION LOGIC ---
         const calculateBMR = (w, h, a, s) => { if (!w || !h || !a) return 0; let bmr = (10 * w) + (6.25 * h) - (5 * a); return s === 'male' ? bmr + 5 : bmr - 161; };
         const calculateTDEE = (bmr, act) => bmr * ({ sedentary: 1.2, light: 1.375, moderate: 1.55, active: 1.725 }[act] || 1.2);
         const calculateTargets = (tdee, w, goal) => {
@@ -255,7 +252,7 @@
             if(workoutC >= dates.length * 0.4) strengths.push('สม่ำเสมอในการออกกำลังกาย'); else weaknesses.push('ความถี่ในการออกกำลังกายยังค่อนข้างน้อย');
             if(proteinH >= dates.length * 0.5) strengths.push('ควบคุมปริมาณโปรตีนได้ดีเยี่ยม'); else weaknesses.push('โปรตีนยังไม่ถึงเป้าบ่อยครั้ง');
             if(calOver >= dates.length * 0.3) weaknesses.push('พลังงาน (Calories) เกินเป้าหมายบ่อยครั้ง');
-            let advice = strengths.length > weaknesses.length ? "ภาพรวมทำได้ดีมากครับ! รักษาวินัยแบบนี้ต่อไป ร่างกายจะเปลี่ยนแปลงในทางที่ดีแน่นอน 🏆" : weaknesses.length > 0 ? `เป้าหมายถัดไป: ลองให้ความสำคัญกับ ${weaknesses[0]} เพื่อผลลัพธ์ที่ดียิ่งขึ้นครับ 💪` : "ทำได้ดีครับ สู้ต่อไป!";
+            let advice = strengths.length > weaknesses.length ? "ภาพรวมทำได้ดีมากครับ! รักษาวินัยแบบนี้ต่อไป ร่างกายจะเปลี่ยนแปลงในทางที่ดีแน่นอน 🏆" : weaknesses.length > 0 ? `เป้าหมายถัดไป: ลองให้ความสำคัญกับ ${weaknesses[0]} เพื่อผลลัพธ์ที่ dียิ่งขึ้นครับ 💪` : "ทำได้ดีครับ สู้ต่อไป!";
             return { strengths, weaknesses, advice };
         };
 
@@ -268,7 +265,6 @@
             window.dispatchEvent(new Event('processSync'));
         };
 
-        // --- COMPONENTS ---
         const CoachAvatar = ({ url, size = 'md', className = '' }) => {
             const szClass = { 'sm': 'w-8 h-8 text-sm', 'md': 'w-12 h-12 text-xl', 'lg': 'w-20 h-20 text-3xl' }[size] || 'w-12 h-12 text-xl';
             if (url) return <img src={url} alt="Coach" className={`${szClass} rounded-full object-cover shadow-sm border-2 border-white ${className}`} onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/150x150/E6F3FF/3B82F6?text=Coach'; }} />;
@@ -797,7 +793,6 @@
             const [activeTab, setActiveTab] = React.useState('profile');
             const [coachName, setCoachName] = React.useState(coach?.name || 'โค้ชส่วนตัว');
 
-            // File handling for Coach images
             const handleFileSelect = async (stateId, e) => {
                 const file = e.target.files[0]; if(!file) return;
                 const path = `artifacts/${appId}/users/${user.uid}/coach_img_${stateId}`; let url, spath;
@@ -832,14 +827,12 @@
                         if(!data.settings || !data.logs) throw new Error("Invalid Format");
                         if(!confirm("กู้คืนข้อมูลจะบันทึกทับข้อมูลปัจจุบันบน Cloud ยืนยันหรือไม่?")) return;
                         
-                        // Import Settings
                         if(data.settings.profile) await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'profile'), data.settings.profile);
                         if(data.settings.coach) await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'coach'), data.settings.coach);
                         if(data.settings.customFoods) await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'customFoods'), data.settings.customFoods);
                         if(data.settings.workoutTemplate) await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'workoutTemplate'), data.settings.workoutTemplate);
                         if(data.settings.reminders) await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'reminders'), data.settings.reminders);
                         
-                        // Import Logs (Batch)
                         const batch = writeBatch(db);
                         Object.entries(data.logs).forEach(([dateStr, logData]) => {
                             batch.set(doc(db, 'artifacts', appId, 'users', user.uid, 'logs', dateStr), logData);
@@ -929,7 +922,6 @@
             );
         };
 
-        // --- Main App Entry ---
         const App = () => {
             const [user, setUser] = React.useState(null); const [loading, setLoading] = React.useState(true);
             const [activeTab, setActiveTab] = React.useState('daily'); const [activeModal, setActiveModal] = React.useState(null);
@@ -943,11 +935,28 @@
             const [reminders, setReminders] = React.useState(DEFAULT_REMINDERS);
             const [toasts, setToasts] = React.useState([]);
 
+            // Instant Bypass Timeout กันค้างหน้าโหลดบน GitHub Pages
+            React.useEffect(() => {
+                const timeout = setTimeout(() => {
+                    if (loading) {
+                        setLoading(false);
+                        if (!user) {
+                            setUser({ uid: 'local_fallback_user' });
+                        }
+                    }
+                }, 1200);
+                return () => clearTimeout(timeout);
+            }, [loading, user]);
+
             React.useEffect(() => {
                 const handleAuth = () => window.FirebaseAPI?.auth && window.FirebaseAPI.onAuthStateChanged(window.FirebaseAPI.auth, (u) => { 
-                    if(u) setUser(u); 
-                    else window.FirebaseAPI.signInAnonymously(window.FirebaseAPI.auth); // Auto anonymous login for demo
-                    setLoading(false); 
+                    if(u) { setUser(u); setLoading(false); }
+                    else { 
+                        window.FirebaseAPI.signInAnonymously(window.FirebaseAPI.auth).catch(() => {
+                            setUser({ uid: 'local_fallback_user' });
+                            setLoading(false);
+                        }); 
+                    }
                 });
                 if (window.FirebaseAPI?.auth) { const unsub = handleAuth(); if (unsub) return unsub; }
                 else { const listener = () => { handleAuth(); window.removeEventListener('firebaseLoaded', listener); }; window.addEventListener('firebaseLoaded', listener); return () => window.removeEventListener('firebaseLoaded', listener); }
@@ -988,7 +997,6 @@
             
             const updateCurrentLog = (updater) => { setCurrentLog(prev => { const next = typeof updater === 'function' ? updater(prev) : updater; setLogs(p => ({ ...p, [selectedDate]: next })); enqueueSync('logs', selectedDate, next, user?.uid); return next; }); };
 
-            // --- SMART REMINDER ENGINE ---
             const addToast = (title, message, icon) => {
                 const id = generateId();
                 setToasts(prev => [...prev, { id, title, message, icon }]);
@@ -997,7 +1005,6 @@
 
             React.useEffect(() => {
                 if (!user) return;
-                // Request native permission if possible
                 if ("Notification" in window && Notification.permission !== "granted" && Notification.permission !== "denied") {
                     Notification.requestPermission();
                 }
@@ -1011,29 +1018,25 @@
 
                     const triggerAlert = (id, title, body, icon) => {
                         if (!notified[id]) {
-                            // Native Notification
                             if ("Notification" in window && Notification.permission === "granted") {
                                 new Notification(title, { body });
                             }
-                            // In-App Toast (always shows)
                             addToast(title, body, icon);
                             notified[id] = true; localStorage.setItem(notifiedKey, JSON.stringify(notified));
                         }
                     };
 
-                    // Only alert for TODAY
                     if (selectedDate === todayStr) {
                         if (reminders.meal1?.enabled && currentHHMM === reminders.meal1.time && currentLog.meal1?.status === 'pending') triggerAlert('meal1', 'มื้อที่ 1', 'ได้เวลาทานอาหารมื้อที่ 1 แล้วครับ!', '🍽️');
                         if (reminders.meal2?.enabled && currentHHMM === reminders.meal2.time && currentLog.meal2?.status === 'pending') triggerAlert('meal2', 'มื้อที่ 2', 'ได้เวลาทานอาหารมื้อที่ 2 แล้วครับ!', '🍽️');
                         if (reminders.workout?.enabled && currentHHMM === reminders.workout.time && currentLog.workout?.status === 'pending') triggerAlert('workout', 'ถึงเวลาเวทเทรนนิ่ง', 'ลุยเลย! อย่าลืมอุ่นเครื่องก่อนฝึกนะ', '💪');
                         if (reminders.sleep?.enabled && currentHHMM === reminders.sleep.time) triggerAlert('sleep', 'เตรียมตัวพักผ่อน', 'ถึงเวลาเข้านอนแล้วครับ ให้ร่างกายได้ฟื้นฟูนะ', '😴');
                     }
-                }, 60000); // Check every minute
+                }, 60000);
                 return () => clearInterval(interval);
             }, [user, reminders, currentLog, selectedDate]);
 
-            if (loading) return <div className="min-h-screen flex items-center justify-center bg-slate-50 font-bold text-slate-400">กำลังโหลด...</div>;
-            if (!user) return <div className="min-h-screen flex items-center justify-center bg-slate-50 font-bold text-slate-400">กรุณารอซักครู่...</div>;
+            if (loading) return <div className="min-h-screen flex items-center justify-center bg-slate-50 font-bold text-slate-400">กำลังโหลดระบบ...</div>;
 
             const dailyActual = calculateDailyNutrition(currentLog);
             const targets = calculateTargets(calculateTDEE(calculateBMR(profile.currentWeight, profile.height, profile.age, profile.sex), profile.activityLevel), profile.currentWeight, profile.goal);
@@ -1042,7 +1045,7 @@
                 <div className="max-w-md mx-auto min-h-screen bg-slate-50 relative flex flex-col overflow-hidden">
                     {/* Header */}
                     <div className="sticky top-0 z-40 bg-white/80 backdrop-blur-md border-b border-slate-100 p-4 flex justify-between items-center shadow-sm">
-                        <div className="flex items-center gap-3"><div className="w-10 h-10 bg-gradient-to-tr from-blue-600 to-indigo-500 rounded-xl text-white flex items-center justify-center font-black shadow-md shadow-blue-200">MR</div><div><h1 className="font-black text-slate-800 text-lg leading-tight">DAILY RESET</h1><p className="text-[10px] font-bold text-emerald-500 flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>อัปเดตแล้ว</p></div></div>
+                        <div className="flex items-center gap-3"><div className="w-10 h-10 bg-gradient-to-tr from-blue-600 to-indigo-500 rounded-xl text-white flex items-center justify-center font-black shadow-md shadow-blue-200">MR</div><div><h1 className="font-black text-slate-800 text-lg leading-tight">DAILY RESET</h1><p className="text-[10px] font-bold text-emerald-500 flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>พร้อมใช้งาน</p></div></div>
                         <button onClick={() => setActiveModal('profile')} className="w-10 h-10 bg-slate-100 text-slate-600 rounded-full flex items-center justify-center hover:bg-slate-200 transition-colors shadow-inner"><i className="fa-solid fa-user"></i></button>
                     </div>
 
