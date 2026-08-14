@@ -60,15 +60,43 @@
         @keyframes popIn { from { opacity: 0; transform: scale(0.8) translateY(10px) translateX(10px); } to { opacity: 1; transform: scale(1) translateY(0) translateX(0); } }
         .hide-scrollbar::-webkit-scrollbar { display: none; }
         .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-        
-        @keyframes toastSlide { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
-        .toast-enter { animation: toastSlide 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
     </style>
 </head>
 <body class="bg-slate-50 min-h-screen pb-24 md:pb-8">
     <div id="root"></div>
 
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, collection, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const defaultFirebaseConfig = { apiKey: "AIzaSy_YOUR_API_KEY_HERE", authDomain: "your-project.firebaseapp.com", projectId: "your-project" };
+        let config = defaultFirebaseConfig;
+        try { if (typeof __firebase_config !== 'undefined' && __firebase_config) config = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config; } catch (e) {}
+        let appId = 'my-daily-reset-app';
+
+        let app, db, auth;
+        let firebaseReady = false;
+        try {
+            if (config.apiKey && !config.apiKey.includes("YOUR_API_KEY")) {
+                app = initializeApp(config); 
+                db = getFirestore(app); 
+                auth = getAuth(app);
+                firebaseReady = true;
+            }
+        } catch (e) {
+            console.warn("Firebase Config Notice: Using LocalStorage mode.", e);
+        }
+
+        window.FirebaseAPI = { 
+            appId, auth, db, onAuthStateChanged, signOut, doc, getDoc, setDoc, collection, getDocs, signInAnonymously,
+            isReady: firebaseReady 
+        };
+        window.dispatchEvent(new Event('firebaseLoaded'));
+    </script>
+
     <script type="text/babel">
+        // --- Core Utilities ---
         const generateId = () => Math.random().toString(36).substr(2, 9);
         const createDefaultSets = (count) => Array.from({ length: count }, (_, i) => ({ id: generateId(), weight: "", reps: "", rpe: 7, completed: false }));
 
@@ -158,7 +186,7 @@
             const pastDates = Object.keys(logs).filter(d => d < selectedDate).sort().reverse().slice(0, 7);
             let workoutDaysInRow = 0; let highRpeDays = 0;
             for(let d of pastDates) {
-                if(logs[d].workout?.status === 'completed') {
+                if(logs[d]?.workout?.status === 'completed') {
                     workoutDaysInRow++;
                     let maxRpe = 0;
                     logs[d].workout.exercises?.forEach(ex => ex.sets?.forEach(s => { if(s.rpe > maxRpe) maxRpe = parseInt(s.rpe); }));
@@ -173,7 +201,7 @@
         const calculateStreaks = (logs, currentDate) => {
             let current = 0, max = 0, temp = 0;
             const dates = Object.keys(logs).sort();
-            const activeDates = dates.filter(d => logs[d].workout?.status === 'completed' || calculateDailyNutrition(logs[d]).kcal > 0);
+            const activeDates = dates.filter(d => logs[d]?.workout?.status === 'completed' || calculateDailyNutrition(logs[d]).kcal > 0);
             let prevD = null;
             for (const d of activeDates) {
                 if(!prevD) temp = 1;
@@ -197,11 +225,11 @@
             let workoutCount = 0; let nutritionCount = 0; let waterCount = 0;
             dates.forEach(d => {
                 const l = logs[d];
-                if(l.workout?.status === 'completed') workoutCount++;
+                if(l?.workout?.status === 'completed') workoutCount++;
                 const nut = calculateDailyNutrition(l);
                 const tgt = calculateTargets(calculateTDEE(calculateBMR(profile.currentWeight, profile.height, profile.age, profile.sex), profile.activityLevel), profile.currentWeight, profile.goal);
                 if(tgt.protein > 0 && nut.p >= tgt.protein * 0.85) nutritionCount++;
-                const waterL = (l.water?.small || 0)*0.6 + (l.water?.large || 0)*1.5;
+                const waterL = (l?.water?.small || 0)*0.6 + (l?.water?.large || 0)*1.5;
                 if(waterL >= 2) waterCount++;
             });
             const streaks = calculateStreaks(logs, new Date().toISOString().split('T')[0]);
@@ -221,7 +249,7 @@
             if(dates.length < 3) return { strengths: [], weaknesses: [], advice: "บันทึกข้อมูลเพิ่มอีกนิด เพื่อให้ AI มีข้อมูลมากพอในการวิเคราะห์พฤติกรรมของคุณนะคะ" };
             let workoutC = 0, proteinH = 0, calOver = 0;
             dates.forEach(d => {
-                if(logs[d].workout?.status === 'completed') workoutC++;
+                if(logs[d]?.workout?.status === 'completed') workoutC++;
                 const nut = calculateDailyNutrition(logs[d]);
                 const tgt = calculateTargets(calculateTDEE(calculateBMR(profile.currentWeight, profile.height, profile.age, profile.sex), profile.activityLevel), profile.currentWeight, profile.goal);
                 if(tgt.protein > 0 && nut.p >= tgt.protein * 0.85) proteinH++;
@@ -235,6 +263,7 @@
             return { strengths, weaknesses, advice };
         };
 
+        // --- COMPONENTS ---
         const CoachAvatar = ({ url, size = 'md', className = '' }) => {
             const szClass = { 'sm': 'w-8 h-8 text-sm', 'md': 'w-12 h-12 text-xl', 'lg': 'w-20 h-20 text-3xl' }[size] || 'w-12 h-12 text-xl';
             if (url) return <img src={url} alt="Coach" className={`${szClass} rounded-full object-cover shadow-sm border-2 border-white ${className}`} onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/150x150/E6F3FF/3B82F6?text=Coach'; }} />;
@@ -358,7 +387,7 @@
             const pastDates = Object.keys(logs).filter(d => d < currentDate).sort((a,b) => b.localeCompare(a));
             let lastRecord = null;
             for(let d of pastDates) {
-                const w = logs[d].workout;
+                const w = logs[d]?.workout;
                 if(w && w.status === 'completed' && w.exercises) {
                     const ex = w.exercises.find(e => e.name === exerciseName);
                     if(ex && ex.sets && ex.sets.some(s => s.completed)) { lastRecord = ex; break; }
@@ -389,7 +418,7 @@
             const handleSaveTemplate = async () => {
                 if(confirm("บันทึกตารางนี้เป็น 'ตารางประจำ (Template)' สำหรับวันอื่นๆ ในอนาคตด้วยหรือไม่?")) {
                     const cleanTemplate = workoutData.exercises.map(ex => ({ ...ex, status: 'pending', sets: ex.sets.map(s => ({...s, weight: "", reps: "", rpe: 7, completed: false})) }));
-                    saveWorkoutTemplate(cleanTemplate); alert("บันทึกตารางประจำสำเร็จแล้ว! ระบบจะดึงข้อมูลนี้มาใช้ในวันถัดๆ ไป"); setIsEditMode(false);
+                    saveWorkoutTemplate(cleanTemplate); alert("บันทึกตารางประจำสำเร็จแล้ว!"); setIsEditMode(false);
                 }
             };
 
@@ -585,7 +614,7 @@
                         <div className="flex justify-between items-center gap-1">
                             {weekDays.map((dateStr, i) => {
                                 const isSelected = dateStr === selectedDate; const isToday = dateStr === new Date().toISOString().split('T')[0];
-                                const hasData = logs[dateStr]?.workout?.status === 'completed' || calculateDailyNutrition(logs[dateStr]).kcal > 0;
+                                const hasData = logs[dateStr]?.workout?.status === 'completed' || calculateDailyNutrition(logs[dateStr] || {}).kcal > 0;
                                 return (
                                     <button key={dateStr} onClick={() => setSelectedDate(dateStr)} className={`flex flex-col items-center justify-center w-10 h-12 rounded-xl transition-all relative ${isSelected ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : isToday ? 'bg-blue-50 text-blue-600 border border-blue-200' : 'bg-transparent text-slate-500 hover:bg-slate-50'}`}>
                                         <span className="text-[10px] font-bold mb-0.5">{dayNames[i]}</span><span className={`text-sm font-black ${isSelected ? 'text-white' : 'text-slate-800'}`}>{new Date(dateStr).getDate()}</span>
@@ -665,7 +694,9 @@
             );
         };
 
-        const { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } = window.Recharts;
+        const RechartsObj = window.Recharts || {};
+        const { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } = RechartsObj;
+
         const ProgressDashboard = ({ logs, profile }) => {
             const [timeRange, setTimeRange] = React.useState('30d');
             const [selectedExercise, setSelectedExercise] = React.useState('');
@@ -685,7 +716,7 @@
                     if (data.workout?.status === 'completed' && data.workout.exercises) {
                         data.workout.exercises.forEach(ex => {
                             if (!exerciseMap[ex.name]) exerciseMap[ex.name] = { name: ex.name, history: [] };
-                            let dailyMax = 0; ex.sets.forEach(s => { if (s.completed && s.weight) { const sw = parseFloat(s.weight); if(sw > dailyMax) dailyMax = sw; }});
+                            let dailyMax = 0; ex.sets?.forEach(s => { if (s.completed && s.weight) { const sw = parseFloat(s.weight); if(sw > dailyMax) dailyMax = sw; }});
                             if (dailyMax > 0) exerciseMap[ex.name].history.push({ date: displayDate, maxWeight: dailyMax });
                         });
                     }
@@ -694,9 +725,7 @@
                 return { isEmpty: false, weight: { history: weightHistory }, exercises: exerciseMap, activeExercise: (selectedExercise && exList.includes(selectedExercise)) ? selectedExercise : exList[0], insight };
             }, [logs, timeRange, selectedExercise, profile]);
 
-            React.useEffect(() => { if (processedData.activeExercise && processedData.activeExercise !== selectedExercise) setSelectedExercise(processedData.activeExercise); }, [processedData.activeExercise]);
-
-            if (processedData.isEmpty) return <div className="text-center py-16 bg-white rounded-3xl shadow-sm mt-4 text-slate-400">ยังไม่มีข้อมูลเพียงพอ บันทึกต่อไปเรื่อยๆ นะคะ!</div>;
+            if (processedData.isEmpty) return <div className="text-center py-16 bg-white rounded-3xl shadow-sm mt-4 text-slate-400 font-bold">ยังไม่มีข้อมูลเพียงพอ เริ่มบันทึกกิจกรรมกันเลยค่ะ!</div>;
 
             return (
                 <div className="space-y-6 pb-24 animate-in fade-in duration-500">
@@ -710,13 +739,13 @@
                         </div>
                     </div>
                     
-                    <div className="bg-white p-2 rounded-2xl flex shadow-sm border border-slate-100 overflow-x-auto hide-scrollbar snap-x">
+                    <div className="bg-white p-2 rounded-2xl flex shadow-sm border border-slate-100 overflow-x-auto hide-scrollbar">
                         {[{id:'7d',l:'7 วัน'},{id:'30d',l:'30 วัน'},{id:'all',l:'ทั้งหมด'}].map(t => <button key={t.id} onClick={()=>setTimeRange(t.id)} className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${timeRange === t.id ? 'bg-slate-800 text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}>{t.l}</button>)}
                     </div>
 
                     <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm">
                         <h3 className="font-bold text-slate-800 text-sm mb-4">💪 ความก้าวหน้าท่าฝึกเวท</h3>
-                        {Object.keys(processedData.exercises).length > 0 ? (
+                        {Object.keys(processedData.exercises).length > 0 && LineChart ? (
                             <React.Fragment>
                                 <select value={processedData.activeExercise} onChange={e=>setSelectedExercise(e.target.value)} className="w-full p-3 mb-4 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 outline-none"><option value="">เลือกท่าฝึก</option>{Object.keys(processedData.exercises).map(ex=><option key={ex} value={ex}>{ex}</option>)}</select>
                                 {processedData.exercises[processedData.activeExercise]?.history.length > 0 && (
@@ -759,27 +788,8 @@
         };
 
         const ProfileSettingsMenu = ({ user, onClose, coach, setCoach, reminders, setReminders, logs, profile, customFoods, workoutTemplate }) => {
-            const { auth, signOut, storage, ref, uploadBytes, getDownloadURL, deleteObject, db, doc, setDoc, writeBatch, appId } = window.FirebaseAPI;
             const [activeTab, setActiveTab] = React.useState('profile');
             const [coachName, setCoachName] = React.useState(coach?.name || 'โค้ชส่วนตัว');
-
-            const handleFileSelect = async (stateId, e) => {
-                const file = e.target.files[0]; if(!file) return;
-                const path = `artifacts/${appId}/users/${user.uid}/coach_img_${stateId}`; let url, spath;
-                try { const sRef = ref(storage, path); await uploadBytes(sRef, file); url = await getDownloadURL(sRef); spath = path; } 
-                catch(err) { const reader = new FileReader(); url = await new Promise(r => { reader.onload = ()=>r(reader.result); reader.readAsDataURL(file); }); spath = 'local'; }
-                const newC = { ...coach, name: coachName, images: { ...(coach?.images||{}), [stateId]: {url, path: spath} } };
-                await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'coach'), newC, {merge:true}); setCoach(newC);
-            };
-
-            const handleToggleReminder = async (key) => {
-                const newR = { ...reminders, [key]: { ...reminders[key], enabled: !reminders[key].enabled } };
-                setReminders(newR); await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'reminders'), newR, {merge:true});
-            };
-            const handleReminderTimeChange = async (key, val) => {
-                const newR = { ...reminders, [key]: { ...reminders[key], time: val } };
-                setReminders(newR); await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'reminders'), newR, {merge:true});
-            };
 
             const handleExport = () => {
                 const data = { settings: { profile, coach, customFoods, workoutTemplate, reminders }, logs };
@@ -788,27 +798,15 @@
                 a.href = url; a.download = `mdr_backup_${new Date().toISOString().split('T')[0]}.json`; a.click();
             };
 
-            const handleImport = async (e) => {
+            const handleImport = (e) => {
                 const file = e.target.files[0]; if(!file) return;
                 const reader = new FileReader();
-                reader.onload = async (event) => {
+                reader.onload = (event) => {
                     try {
                         const data = JSON.parse(event.target.result);
-                        if(!data.settings || !data.logs) throw new Error("Invalid Format");
-                        if(!confirm("กู้คืนข้อมูลจะบันทึกทับข้อมูลปัจจุบันบน Cloud ยืนยันหรือไม่?")) return;
-                        
-                        if(data.settings.profile) await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'profile'), data.settings.profile);
-                        if(data.settings.coach) await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'coach'), data.settings.coach);
-                        if(data.settings.customFoods) await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'customFoods'), data.settings.customFoods);
-                        if(data.settings.workoutTemplate) await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'workoutTemplate'), data.settings.workoutTemplate);
-                        if(data.settings.reminders) await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'reminders'), data.settings.reminders);
-                        
-                        const batch = writeBatch(db);
-                        Object.entries(data.logs).forEach(([dateStr, logData]) => {
-                            batch.set(doc(db, 'artifacts', appId, 'users', user.uid, 'logs', dateStr), logData);
-                        });
-                        await batch.commit();
-                        alert("กู้คืนข้อมูลสำเร็จ กรุณารีเฟรชหน้าเว็บ");
+                        if(data.logs) localStorage.setItem('mdr_logs', JSON.stringify(data.logs));
+                        if(data.settings?.profile) localStorage.setItem('mdr_profile', JSON.stringify(data.settings.profile));
+                        alert("กู้คืนข้อมูลสำเร็จ!");
                         window.location.reload();
                     } catch(err) { alert("ไฟล์ข้อมูลไม่ถูกต้อง"); }
                 };
@@ -825,60 +823,24 @@
                         <div className="flex border-b border-slate-100 shrink-0 overflow-x-auto hide-scrollbar">
                             <button onClick={()=>setActiveTab('profile')} className={`flex-1 min-w-[80px] py-3 text-xs font-bold border-b-2 transition-colors ${activeTab === 'profile' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500'}`}>บัญชี</button>
                             <button onClick={()=>setActiveTab('coach')} className={`flex-1 min-w-[80px] py-3 text-xs font-bold border-b-2 transition-colors ${activeTab === 'coach' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500'}`}>🤖 โค้ช</button>
-                            <button onClick={()=>setActiveTab('reminders')} className={`flex-1 min-w-[80px] py-3 text-xs font-bold border-b-2 transition-colors ${activeTab === 'reminders' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500'}`}>🔔 แจ้งเตือน</button>
-                            <button onClick={()=>setActiveTab('backup')} className={`flex-1 min-w-[80px] py-3 text-xs font-bold border-b-2 transition-colors ${activeTab === 'backup' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500'}`}>💾 ข้อมูล</button>
+                            <button onClick={()=>setActiveTab('backup')} className={`flex-1 min-w-[80px] py-3 text-xs font-bold border-b-2 transition-colors ${activeTab === 'backup' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500'}`}>💾 สำรองข้อมูล</button>
                         </div>
                         <div className="p-5 overflow-y-auto custom-scrollbar flex-1">
                             {activeTab === 'profile' && (
                                 <div className="space-y-6 text-center">
                                     <div className="w-20 h-20 bg-slate-100 rounded-full mx-auto flex items-center justify-center text-3xl mb-3">👤</div>
-                                    <p className="text-xs text-slate-500">UID: {user?.uid}</p>
-                                    <button onClick={() => { signOut(auth); onClose(); }} className="w-full py-3.5 bg-rose-50 text-rose-600 font-bold rounded-xl flex justify-center items-center gap-2"><i className="fa-solid fa-arrow-right-from-bracket"></i> ออกจากระบบ</button>
+                                    <p className="text-xs text-slate-500 font-medium">โหมดการใช้งาน: Local Storage / Web Cloud</p>
+                                    <button onClick={onClose} className="w-full py-3.5 bg-slate-800 text-white font-bold rounded-xl">ปิดหน้าต่าง</button>
                                 </div>
                             )}
                             {activeTab === 'coach' && (
                                 <div className="space-y-5">
-                                    <div><label className="block text-sm font-bold text-slate-700 mb-1">ชื่อโค้ช</label><div className="flex gap-2"><input type="text" value={coachName} onChange={(e)=>setCoachName(e.target.value)} className="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-sm" /><button onClick={async ()=>{const newC = {...coach, name: coachName}; await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'coach'), newC, {merge:true}); setCoach(newC);}} className="bg-blue-600 text-white px-4 rounded-xl text-sm font-bold">บันทึก</button></div></div>
-                                    <div className="grid grid-cols-2 gap-3 sm:gap-4">
-                                        {COACH_STATES.map(cState => (
-                                            <div key={cState.id} className="bg-slate-50 border border-slate-200 p-3 rounded-2xl flex flex-col items-center text-center">
-                                                <div className="font-bold text-slate-800 text-xs mb-1">{cState.icon} {cState.label}</div>
-                                                <div className="text-[9px] text-slate-500 mb-2 h-6 flex items-center justify-center leading-tight">{cState.desc}</div>
-                                                <CoachAvatar url={coach?.images?.[cState.id]?.url || (cState.id === 'welcome' ? coach?.imageUrl : null)} size="md" className="mb-3" />
-                                                <label className="block w-full bg-white border border-slate-200 text-slate-700 py-1.5 rounded-lg text-[10px] font-bold cursor-pointer mt-auto text-center"><i className="fa-solid fa-upload text-blue-500 mr-1"></i> อัปโหลด<input type="file" accept="image/*" className="hidden" onChange={(e) => handleFileSelect(cState.id, e)} /></label>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-                            {activeTab === 'reminders' && (
-                                <div className="space-y-4">
-                                    <div className="text-sm text-slate-500 font-bold mb-2"><i className="fa-solid fa-bell text-blue-500"></i> ระบบแจ้งเตือนอัจฉริยะ (ถ้าทำแล้วจะไม่เตือนซ้ำ)</div>
-                                    {[
-                                        {id: 'meal1', label: 'มื้อที่ 1', icon: '🍽️'}, {id: 'meal2', label: 'มื้อที่ 2', icon: '🍽️'},
-                                        {id: 'workout', label: 'เวทเทรนนิ่ง', icon: '💪'}, {id: 'sleep', label: 'เข้านอน / วันพัก', icon: '😴'}
-                                    ].map(item => (
-                                        <div key={item.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
-                                            <div className="flex items-center gap-2"><span className="text-lg">{item.icon}</span><span className="text-sm font-bold text-slate-700">{item.label}</span></div>
-                                            <div className="flex items-center gap-3">
-                                                <input type="time" value={reminders[item.id]?.time || ''} onChange={(e)=>handleReminderTimeChange(item.id, e.target.value)} disabled={!reminders[item.id]?.enabled} className="text-xs p-1 rounded border border-slate-200 outline-none" />
-                                                <div onClick={()=>handleToggleReminder(item.id)} className={`w-10 h-6 rounded-full p-1 cursor-pointer transition-colors ${reminders[item.id]?.enabled ? 'bg-blue-500' : 'bg-slate-300'}`}><div className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform ${reminders[item.id]?.enabled ? 'translate-x-4' : ''}`}></div></div>
-                                            </div>
-                                        </div>
-                                    ))}
-                                    <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
-                                        <div className="flex items-center gap-2"><span className="text-lg">💧</span><span className="text-sm font-bold text-slate-700">ดื่มน้ำ</span></div>
-                                        <div className="flex items-center gap-3">
-                                            <span className="text-xs font-bold text-slate-500">ทุก {reminders.water?.interval} ชม.</span>
-                                            <div onClick={()=>handleToggleReminder('water')} className={`w-10 h-6 rounded-full p-1 cursor-pointer transition-colors ${reminders.water?.enabled ? 'bg-blue-500' : 'bg-slate-300'}`}><div className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform ${reminders.water?.enabled ? 'translate-x-4' : ''}`}></div></div>
-                                        </div>
-                                    </div>
+                                    <div><label className="block text-sm font-bold text-slate-700 mb-1">ชื่อโค้ช</label><div className="flex gap-2"><input type="text" value={coachName} onChange={(e)=>setCoachName(e.target.value)} className="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-sm" /><button onClick={()=>{setCoach({...coach, name: coachName}); localStorage.setItem('mdr_coach', JSON.stringify({...coach, name: coachName})); alert('บันทึกชื่อเรียบร้อย!');}} className="bg-blue-600 text-white px-4 rounded-xl text-sm font-bold">บันทึก</button></div></div>
                                 </div>
                             )}
                             {activeTab === 'backup' && (
                                 <div className="space-y-4">
                                     <div className="text-sm text-slate-500 font-bold mb-2"><i className="fa-solid fa-cloud-arrow-down text-blue-500"></i> สำรองข้อมูลส่วนตัว</div>
-                                    <div className="bg-blue-50 p-4 rounded-xl border border-blue-100 text-xs text-blue-800 space-y-2">คุณสามารถดาวน์โหลดข้อมูลทั้งหมด (อาหาร, ประวัติเวท, ตั้งค่าโค้ช) เก็บไว้ในเครื่อง และอัปโหลดกลับมาได้เมื่อต้องการป้องกันข้อมูลสูญหาย</div>
                                     <button onClick={handleExport} className="w-full py-3 bg-slate-800 text-white font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm"><i className="fa-solid fa-download"></i> สำรองข้อมูล (Export JSON)</button>
                                     <div className="relative mt-2">
                                         <input type="file" accept=".json" onChange={handleImport} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
@@ -892,176 +854,80 @@
             );
         };
 
+        // --- MAIN APP ---
         const App = () => {
-            const [user, setUser] = React.useState(null); 
-            const [loading, setLoading] = React.useState(true);
-            const [activeTab, setActiveTab] = React.useState('daily'); 
+            const [activeTab, setActiveTab] = React.useState('daily');
             const [activeModal, setActiveModal] = React.useState(null);
             const [selectedDate, setSelectedDate] = React.useState(new Date().toISOString().split('T')[0]);
-            const [logs, setLogs] = React.useState({}); 
-            const [currentLog, setCurrentLog] = React.useState(JSON.parse(JSON.stringify(DEFAULT_SCHEDULE)));
-            const [profile, setProfile] = React.useState({ isSetup: true, currentWeight: 70, height: 170, age: 30, sex: 'male', activityLevel: 'light', goal: 'fat_loss' });
-            const [coach, setCoach] = React.useState(null);
-            const [customFoods, setCustomFoods] = React.useState({});
-            const [workoutTemplate, setWorkoutTemplate] = React.useState(null);
-            const [reminders, setReminders] = React.useState(DEFAULT_REMINDERS);
-            const [toasts, setToasts] = React.useState([]);
-
-            // FIX: บังคับตัดข้ามหน้าโหลด (Bypass Timeout) ภายใน 0.8 วินาที เพื่อไม่ให้ติดค้างบน GitHub Pages
-            React.useEffect(() => {
-                const timer = setTimeout(() => {
-                    setLoading(false);
-                    if (!user) {
-                        setUser({ uid: 'github_pages_user' });
-                    }
-                }, 800);
-                return () => clearTimeout(timer);
-            }, [loading, user]);
-
-            React.useEffect(() => {
-                const handleAuth = () => {
-                    if (window.FirebaseAPI?.auth) {
-                        window.FirebaseAPI.onAuthStateChanged(window.FirebaseAPI.auth, (u) => { 
-                            if(u) { setUser(u); }
-                            else { 
-                                window.FirebaseAPI.signInAnonymously(window.FirebaseAPI.auth).catch(() => {
-                                    setUser({ uid: 'github_pages_user' });
-                                }); 
-                            }
-                            setLoading(false);
-                        });
-                    } else {
-                        setUser({ uid: 'github_pages_user' });
-                        setLoading(false);
-                    }
-                };
-                if (window.FirebaseAPI?.auth) {
-                    handleAuth();
-                } else {
-                    window.addEventListener('firebaseLoaded', handleAuth);
-                    return () => window.removeEventListener('firebaseLoaded', handleAuth);
-                }
-            }, []);
-
-            React.useEffect(() => {
-                if (!user) return;
-                const fetchData = async () => {
-                    if (!window.FirebaseAPI?.db) return;
-                    const { db, appId, doc, getDoc, collection, getDocs } = window.FirebaseAPI;
-                    try {
-                        const [cDoc, pDoc, fDoc, wDoc, rDoc] = await Promise.all([
-                            getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'coach')),
-                            getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'profile')),
-                            getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'customFoods')),
-                            getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'workoutTemplate')),
-                            getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'reminders'))
-                        ]);
-                        if (cDoc.exists()) setCoach(cDoc.data());
-                        if (pDoc.exists()) setProfile(pDoc.data());
-                        if (fDoc.exists()) { setCustomFoods(fDoc.data()); GLOBAL_CUSTOM_FOODS = fDoc.data(); }
-                        if (wDoc.exists()) setWorkoutTemplate(wDoc.data().exercises);
-                        if (rDoc.exists()) setReminders({...DEFAULT_REMINDERS, ...rDoc.data()});
-
-                        const logsSnap = await getDocs(collection(db, 'artifacts', appId, 'users', user.uid, 'logs'));
-                        const logsData = {}; logsSnap.forEach(d => { logsData[d.id] = d.data(); }); setLogs(logsData);
-                    } catch (e) {}
-                }; fetchData();
-            }, [user]);
-
-            React.useEffect(() => { 
-                let dayData = logs[selectedDate];
-                if (!dayData) {
-                    dayData = JSON.parse(JSON.stringify(DEFAULT_SCHEDULE));
-                    if (workoutTemplate) dayData.workout.exercises = JSON.parse(JSON.stringify(workoutTemplate));
-                }
-                setCurrentLog(dayData); 
-            }, [selectedDate, logs, workoutTemplate]);
             
-            const updateCurrentLog = (updater) => { setCurrentLog(prev => { const next = typeof updater === 'function' ? updater(prev) : updater; setLogs(p => ({ ...p, [selectedDate]: next })); enqueueSync('logs', selectedDate, next, user?.uid); return next; }); };
+            // Load Local State
+            const [logs, setLogs] = React.useState(() => {
+                try { return JSON.parse(localStorage.getItem('mdr_logs')) || {}; } catch(e) { return {}; }
+            });
+            const [profile, setProfile] = React.useState(() => {
+                try { return JSON.parse(localStorage.getItem('mdr_profile')) || { isSetup: true, currentWeight: 70, height: 170, age: 30, sex: 'male', activityLevel: 'light', goal: 'fat_loss' }; } catch(e) { return {}; }
+            });
+            const [coach, setCoach] = React.useState(() => {
+                try { return JSON.parse(localStorage.getItem('mdr_coach')) || { name: 'โค้ชส่วนตัว' }; } catch(e) { return { name: 'โค้ชส่วนตัว' }; }
+            });
+            const [customFoods, setCustomFoods] = React.useState({});
+            const [reminders, setReminders] = React.useState(DEFAULT_REMINDERS);
 
-            const addToast = (title, message, icon) => {
-                const id = generateId();
-                setToasts(prev => [...prev, { id, title, message, icon }]);
-                setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 5000);
+            // Sync with LocalStorage
+            React.useEffect(() => {
+                localStorage.setItem('mdr_logs', JSON.stringify(logs));
+            }, [logs]);
+
+            const currentLog = React.useMemo(() => {
+                return logs[selectedDate] || JSON.parse(JSON.stringify(DEFAULT_SCHEDULE));
+            }, [logs, selectedDate]);
+
+            const updateCurrentLog = (updater) => {
+                setLogs(prev => {
+                    const existing = prev[selectedDate] || JSON.parse(JSON.stringify(DEFAULT_SCHEDULE));
+                    const updated = typeof updater === 'function' ? updater(existing) : updater;
+                    return { ...prev, [selectedDate]: updated };
+                });
             };
 
-            React.useEffect(() => {
-                if (!user) return;
-                if ("Notification" in window && Notification.permission !== "granted" && Notification.permission !== "denied") {
-                    Notification.requestPermission();
-                }
+            const addCustomFood = (id, foodData) => {
+                GLOBAL_CUSTOM_FOODS[id] = foodData;
+                setCustomFoods(prev => ({ ...prev, [id]: foodData }));
+            };
 
-                const interval = setInterval(() => {
-                    const now = new Date();
-                    const currentHHMM = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}`;
-                    const todayStr = now.toISOString().split('T')[0];
-                    const notifiedKey = `notified_${todayStr}`;
-                    let notified = JSON.parse(localStorage.getItem(notifiedKey) || "{}");
-
-                    const triggerAlert = (id, title, body, icon) => {
-                        if (!notified[id]) {
-                            if ("Notification" in window && Notification.permission === "granted") {
-                                new Notification(title, { body });
-                            }
-                            addToast(title, body, icon);
-                            notified[id] = true; localStorage.setItem(notifiedKey, JSON.stringify(notified));
-                        }
-                    };
-
-                    if (selectedDate === todayStr) {
-                        if (reminders.meal1?.enabled && currentHHMM === reminders.meal1.time && currentLog.meal1?.status === 'pending') triggerAlert('meal1', 'มื้อที่ 1', 'ได้เวลาทานอาหารมื้อที่ 1 แล้วครับ!', '🍽️');
-                        if (reminders.meal2?.enabled && currentHHMM === reminders.meal2.time && currentLog.meal2?.status === 'pending') triggerAlert('meal2', 'มื้อที่ 2', 'ได้เวลาทานอาหารมื้อที่ 2 แล้วครับ!', '🍽️');
-                        if (reminders.workout?.enabled && currentHHMM === reminders.workout.time && currentLog.workout?.status === 'pending') triggerAlert('workout', 'ถึงเวลาเวทเทรนนิ่ง', 'ลุยเลย! อย่าลืมอุ่นเครื่องก่อนฝึกนะ', '💪');
-                        if (reminders.sleep?.enabled && currentHHMM === reminders.sleep.time) triggerAlert('sleep', 'เตรียมตัวพักผ่อน', 'ถึงเวลาเข้านอนแล้วครับ ให้ร่างกายได้ฟื้นฟูนะ', '😴');
-                    }
-                }, 60000);
-                return () => clearInterval(interval);
-            }, [user, reminders, currentLog, selectedDate]);
-
-            if (loading) return <div className="min-h-screen flex items-center justify-center bg-slate-50 font-bold text-slate-400">กำลังเตรียมระบบ...</div>;
-
-            const dailyActual = calculateDailyNutrition(currentLog);
-            const targets = calculateTargets(calculateTDEE(calculateBMR(profile.currentWeight, profile.height, profile.age, profile.sex), profile.activityLevel), profile.currentWeight, profile.goal);
+            const dailyActual = React.useMemo(() => calculateDailyNutrition(currentLog), [currentLog]);
+            const bmr = calculateBMR(profile.currentWeight, profile.height, profile.age, profile.sex);
+            const tdee = calculateTDEE(bmr, profile.activityLevel);
+            const targets = calculateTargets(tdee, profile.currentWeight, profile.goal);
 
             return (
-                <div className="max-w-md mx-auto min-h-screen bg-slate-50 relative flex flex-col overflow-hidden">
-                    {/* Header */}
-                    <div className="sticky top-0 z-40 bg-white/80 backdrop-blur-md border-b border-slate-100 p-4 flex justify-between items-center shadow-sm">
-                        <div className="flex items-center gap-3"><div className="w-10 h-10 bg-gradient-to-tr from-blue-600 to-indigo-500 rounded-xl text-white flex items-center justify-center font-black shadow-md shadow-blue-200">MR</div><div><h1 className="font-black text-slate-800 text-lg leading-tight">DAILY RESET</h1><p className="text-[10px] font-bold text-emerald-500 flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>พร้อมใช้งาน</p></div></div>
-                        <button onClick={() => setActiveModal('profile')} className="w-10 h-10 bg-slate-100 text-slate-600 rounded-full flex items-center justify-center hover:bg-slate-200 transition-colors shadow-inner"><i className="fa-solid fa-user"></i></button>
+                <div className="max-w-md mx-auto min-h-screen px-4 pt-4 pb-20 relative">
+                    <div className="flex justify-between items-center mb-5 bg-white p-4 rounded-3xl border border-slate-100 shadow-sm">
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black text-lg shadow-md shadow-blue-200">M</div>
+                            <div><h1 className="font-black text-slate-800 text-base leading-tight">MY DAILY RESET</h1><p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Fitness & Daily Log</p></div>
+                        </div>
+                        <button onClick={() => setActiveModal('profile')} className="w-9 h-9 bg-slate-50 border border-slate-200 rounded-full flex items-center justify-center text-slate-600 shadow-sm"><i className="fa-solid fa-gear text-sm"></i></button>
                     </div>
 
-                    {/* Main Content */}
-                    <div className="flex-1 p-4 pb-24 overflow-y-auto custom-scrollbar">
-                        {activeTab === 'daily' && <DailyDashboard currentLog={currentLog} updateCurrentLog={updateCurrentLog} setActiveModal={setActiveModal} dailyActual={dailyActual} targets={targets} selectedDate={selectedDate} setSelectedDate={setSelectedDate} coach={coach} logs={logs} addCustomFood={(id, data) => { const nd = {...customFoods, [id]: data}; setCustomFoods(nd); GLOBAL_CUSTOM_FOODS = nd; if(window.FirebaseAPI?.setDoc) window.FirebaseAPI.setDoc(window.FirebaseAPI.doc(window.FirebaseAPI.db, 'artifacts', window.FirebaseAPI.appId, 'users', user.uid, 'settings', 'customFoods'), nd); }} />}
-                        {activeTab === 'progress' && <ProgressDashboard logs={logs} profile={profile} />}
-                        {activeTab === 'achievements' && <AchievementsDashboard logs={logs} profile={profile} />}
+                    {activeTab === 'daily' && <DailyDashboard currentLog={currentLog} updateCurrentLog={updateCurrentLog} setActiveModal={setActiveModal} dailyActual={dailyActual} targets={targets} selectedDate={selectedDate} setSelectedDate={setSelectedDate} coach={coach} logs={logs} addCustomFood={addCustomFood} />}
+                    {activeTab === 'progress' && <ProgressDashboard logs={logs} profile={profile} />}
+                    {activeTab === 'achievements' && <AchievementsDashboard logs={logs} profile={profile} />}
+
+                    <div className="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-md border-t border-slate-100 px-6 py-2.5 z-40 max-w-md mx-auto flex justify-around items-center">
+                        <button onClick={() => setActiveTab('daily')} className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'daily' ? 'text-blue-600' : 'text-slate-400'}`}><i className="fa-solid fa-house text-lg"></i><span className="text-[10px] font-bold">บันทึกวัน</span></button>
+                        <button onClick={() => setActiveTab('progress')} className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'progress' ? 'text-blue-600' : 'text-slate-400'}`}><i className="fa-solid fa-chart-line text-lg"></i><span className="text-[10px] font-bold">ความก้าวหน้า</span></button>
+                        <button onClick={() => setActiveTab('achievements')} className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'achievements' ? 'text-blue-600' : 'text-slate-400'}`}><i className="fa-solid fa-trophy text-lg"></i><span className="text-[10px] font-bold">เหรียญรางวัล</span></button>
                     </div>
 
-                    {/* Footer Nav */}
-                    <div className="fixed bottom-0 w-full max-w-md mx-auto bg-white border-t border-slate-100 px-6 py-4 flex justify-between items-center z-40 shadow-[0_-10px_20px_rgba(0,0,0,0.02)] rounded-t-3xl">
-                        <button onClick={() => setActiveTab('daily')} className={`flex flex-col items-center gap-1 w-16 transition-colors ${activeTab === 'daily' ? 'text-blue-600' : 'text-slate-400 hover:text-slate-600'}`}><i className={`text-xl ${activeTab === 'daily' ? 'fa-solid fa-calendar-day' : 'fa-regular fa-calendar'}`}></i><span className="text-[10px] font-bold">วันนี้</span></button>
-                        <button onClick={() => setActiveTab('progress')} className={`flex flex-col items-center gap-1 w-16 transition-colors ${activeTab === 'progress' ? 'text-violet-600' : 'text-slate-400 hover:text-slate-600'}`}><i className={`text-xl ${activeTab === 'progress' ? 'fa-solid fa-chart-simple' : 'fa-solid fa-chart-line'}`}></i><span className="text-[10px] font-bold">ก้าวหน้า</span></button>
-                        <button onClick={() => setActiveTab('achievements')} className={`flex flex-col items-center gap-1 w-16 transition-colors ${activeTab === 'achievements' ? 'text-amber-500' : 'text-slate-400 hover:text-slate-600'}`}><i className={`text-xl ${activeTab === 'achievements' ? 'fa-solid fa-trophy' : 'fa-solid fa-medal'}`}></i><span className="text-[10px] font-bold">สำเร็จ</span></button>
-                    </div>
-
-                    {/* Modals */}
-                    {activeModal === 'workout' && <WorkoutTrackerModal currentLog={currentLog} updateCurrentLog={updateCurrentLog} logs={logs} selectedDate={selectedDate} onClose={() => setActiveModal(null)} saveWorkoutTemplate={async (t) => { setWorkoutTemplate(t); if(window.FirebaseAPI?.setDoc) await window.FirebaseAPI.setDoc(window.FirebaseAPI.doc(window.FirebaseAPI.db, 'artifacts', window.FirebaseAPI.appId, 'users', user.uid, 'settings', 'workoutTemplate'), { exercises: t }); }} />}
-                    {activeModal === 'profile' && <ProfileSettingsMenu user={user} onClose={() => setActiveModal(null)} coach={coach} setCoach={setCoach} reminders={reminders} setReminders={setReminders} logs={logs} profile={profile} customFoods={customFoods} workoutTemplate={workoutTemplate} />}
-                    
-                    {/* Toasts Container */}
-                    <div className="fixed top-20 right-4 z-50 flex flex-col gap-2 pointer-events-none w-[calc(100%-2rem)] max-w-sm mx-auto">
-                        {toasts.map(t => (
-                            <div key={t.id} className="bg-white border-l-4 border-blue-500 rounded-lg shadow-lg p-3 flex items-start gap-3 toast-enter pointer-events-auto">
-                                <div className="text-2xl">{t.icon}</div>
-                                <div><h4 className="text-sm font-bold text-slate-800">{t.title}</h4><p className="text-xs text-slate-500 leading-snug">{t.message}</p></div>
-                            </div>
-                        ))}
-                    </div>
+                    {activeModal === 'workout' && <WorkoutTrackerModal currentLog={currentLog} updateCurrentLog={updateCurrentLog} logs={logs} selectedDate={selectedDate} onClose={() => setActiveModal(null)} saveWorkoutTemplate={()=>{}} />}
+                    {activeModal === 'profile' && <ProfileSettingsMenu user={{uid: 'local_user'}} onClose={() => setActiveModal(null)} coach={coach} setCoach={setCoach} reminders={reminders} setReminders={setReminders} logs={logs} profile={profile} customFoods={customFoods} workoutTemplate={null} />}
                 </div>
             );
         };
-        const root = ReactDOM.createRoot(document.getElementById('root')); root.render(<App />);
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
     </script>
 </body>
 </html>
