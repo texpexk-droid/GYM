@@ -68,27 +68,6 @@
 <body class="bg-slate-50 min-h-screen pb-24 md:pb-8">
     <div id="root"></div>
 
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, getDoc, setDoc, collection, getDocs, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-        import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-storage.js";
-
-        const defaultFirebaseConfig = { apiKey: "AIzaSy_YOUR_API_KEY_HERE", authDomain: "your-project.firebaseapp.com", projectId: "your-project" };
-        let config = defaultFirebaseConfig;
-        try { if (typeof __firebase_config !== 'undefined' && __firebase_config) config = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config; } catch (e) {}
-        let appId = 'my-daily-reset-app';
-        try { if (typeof __app_id !== 'undefined' && __app_id) appId = __app_id; } catch (e) {}
-
-        let app, db, auth, storage;
-        try {
-            app = initializeApp(config); db = getFirestore(app); auth = getAuth(app); storage = getStorage(app);
-            if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) signInWithCustomToken(auth, __initial_auth_token).catch(e=>{});
-        } catch (e) {}
-        window.FirebaseAPI = { appId, auth, db, storage, onAuthStateChanged, signOut, doc, getDoc, setDoc, collection, getDocs, writeBatch, ref, uploadBytes, getDownloadURL, deleteObject, signInAnonymously };
-        window.dispatchEvent(new Event('firebaseLoaded'));
-    </script>
-
     <script type="text/babel">
         const generateId = () => Math.random().toString(36).substr(2, 9);
         const createDefaultSets = (count) => Array.from({ length: count }, (_, i) => ({ id: generateId(), weight: "", reps: "", rpe: 7, completed: false }));
@@ -252,17 +231,8 @@
             if(workoutC >= dates.length * 0.4) strengths.push('สม่ำเสมอในการออกกำลังกาย'); else weaknesses.push('ความถี่ในการออกกำลังกายยังค่อนข้างน้อย');
             if(proteinH >= dates.length * 0.5) strengths.push('ควบคุมปริมาณโปรตีนได้ดีเยี่ยม'); else weaknesses.push('โปรตีนยังไม่ถึงเป้าบ่อยครั้ง');
             if(calOver >= dates.length * 0.3) weaknesses.push('พลังงาน (Calories) เกินเป้าหมายบ่อยครั้ง');
-            let advice = strengths.length > weaknesses.length ? "ภาพรวมทำได้ดีมากครับ! รักษาวินัยแบบนี้ต่อไป ร่างกายจะเปลี่ยนแปลงในทางที่ดีแน่นอน 🏆" : weaknesses.length > 0 ? `เป้าหมายถัดไป: ลองให้ความสำคัญกับ ${weaknesses[0]} เพื่อผลลัพธ์ที่ dียิ่งขึ้นครับ 💪` : "ทำได้ดีครับ สู้ต่อไป!";
+            let advice = strengths.length > weaknesses.length ? "ภาพรวมทำได้ดีมากครับ! รักษาวินัยแบบนี้ต่อไป ร่างกายจะเปลี่ยนแปลงในทางที่ดีแน่นอน 🏆" : weaknesses.length > 0 ? `เป้าหมายถัดไป: ลองให้ความสำคัญกับ ${weaknesses[0]} เพื่อผลลัพธ์ที่ดียิ่งขึ้นครับ 💪` : "ทำได้ดีครับ สู้ต่อไป!";
             return { strengths, weaknesses, advice };
-        };
-
-        const SYNC_QUEUE_KEY = "mdr_sync_q";
-        const enqueueSync = (col, docId, data, uid) => {
-            if (!uid) return;
-            const q = JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY) || "[]");
-            q.push({ id: generateId(), col, docId, data, ts: Date.now() });
-            localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(q));
-            window.dispatchEvent(new Event('processSync'));
         };
 
         const CoachAvatar = ({ url, size = 'md', className = '' }) => {
@@ -923,8 +893,10 @@
         };
 
         const App = () => {
-            const [user, setUser] = React.useState(null); const [loading, setLoading] = React.useState(true);
-            const [activeTab, setActiveTab] = React.useState('daily'); const [activeModal, setActiveModal] = React.useState(null);
+            const [user, setUser] = React.useState(null); 
+            const [loading, setLoading] = React.useState(true);
+            const [activeTab, setActiveTab] = React.useState('daily'); 
+            const [activeModal, setActiveModal] = React.useState(null);
             const [selectedDate, setSelectedDate] = React.useState(new Date().toISOString().split('T')[0]);
             const [logs, setLogs] = React.useState({}); 
             const [currentLog, setCurrentLog] = React.useState(JSON.parse(JSON.stringify(DEFAULT_SCHEDULE)));
@@ -935,36 +907,46 @@
             const [reminders, setReminders] = React.useState(DEFAULT_REMINDERS);
             const [toasts, setToasts] = React.useState([]);
 
-            // Instant Bypass Timeout กันค้างหน้าโหลดบน GitHub Pages
+            // FIX: บังคับตัดข้ามหน้าโหลด (Bypass Timeout) ภายใน 0.8 วินาที เพื่อไม่ให้ติดค้างบน GitHub Pages
             React.useEffect(() => {
-                const timeout = setTimeout(() => {
-                    if (loading) {
-                        setLoading(false);
-                        if (!user) {
-                            setUser({ uid: 'local_fallback_user' });
-                        }
+                const timer = setTimeout(() => {
+                    setLoading(false);
+                    if (!user) {
+                        setUser({ uid: 'github_pages_user' });
                     }
-                }, 1200);
-                return () => clearTimeout(timeout);
+                }, 800);
+                return () => clearTimeout(timer);
             }, [loading, user]);
 
             React.useEffect(() => {
-                const handleAuth = () => window.FirebaseAPI?.auth && window.FirebaseAPI.onAuthStateChanged(window.FirebaseAPI.auth, (u) => { 
-                    if(u) { setUser(u); setLoading(false); }
-                    else { 
-                        window.FirebaseAPI.signInAnonymously(window.FirebaseAPI.auth).catch(() => {
-                            setUser({ uid: 'local_fallback_user' });
+                const handleAuth = () => {
+                    if (window.FirebaseAPI?.auth) {
+                        window.FirebaseAPI.onAuthStateChanged(window.FirebaseAPI.auth, (u) => { 
+                            if(u) { setUser(u); }
+                            else { 
+                                window.FirebaseAPI.signInAnonymously(window.FirebaseAPI.auth).catch(() => {
+                                    setUser({ uid: 'github_pages_user' });
+                                }); 
+                            }
                             setLoading(false);
-                        }); 
+                        });
+                    } else {
+                        setUser({ uid: 'github_pages_user' });
+                        setLoading(false);
                     }
-                });
-                if (window.FirebaseAPI?.auth) { const unsub = handleAuth(); if (unsub) return unsub; }
-                else { const listener = () => { handleAuth(); window.removeEventListener('firebaseLoaded', listener); }; window.addEventListener('firebaseLoaded', listener); return () => window.removeEventListener('firebaseLoaded', listener); }
+                };
+                if (window.FirebaseAPI?.auth) {
+                    handleAuth();
+                } else {
+                    window.addEventListener('firebaseLoaded', handleAuth);
+                    return () => window.removeEventListener('firebaseLoaded', handleAuth);
+                }
             }, []);
 
             React.useEffect(() => {
                 if (!user) return;
                 const fetchData = async () => {
+                    if (!window.FirebaseAPI?.db) return;
                     const { db, appId, doc, getDoc, collection, getDocs } = window.FirebaseAPI;
                     try {
                         const [cDoc, pDoc, fDoc, wDoc, rDoc] = await Promise.all([
@@ -1036,7 +1018,7 @@
                 return () => clearInterval(interval);
             }, [user, reminders, currentLog, selectedDate]);
 
-            if (loading) return <div className="min-h-screen flex items-center justify-center bg-slate-50 font-bold text-slate-400">กำลังโหลดระบบ...</div>;
+            if (loading) return <div className="min-h-screen flex items-center justify-center bg-slate-50 font-bold text-slate-400">กำลังเตรียมระบบ...</div>;
 
             const dailyActual = calculateDailyNutrition(currentLog);
             const targets = calculateTargets(calculateTDEE(calculateBMR(profile.currentWeight, profile.height, profile.age, profile.sex), profile.activityLevel), profile.currentWeight, profile.goal);
@@ -1051,7 +1033,7 @@
 
                     {/* Main Content */}
                     <div className="flex-1 p-4 pb-24 overflow-y-auto custom-scrollbar">
-                        {activeTab === 'daily' && <DailyDashboard currentLog={currentLog} updateCurrentLog={updateCurrentLog} setActiveModal={setActiveModal} dailyActual={dailyActual} targets={targets} selectedDate={selectedDate} setSelectedDate={setSelectedDate} coach={coach} logs={logs} addCustomFood={(id, data) => { const nd = {...customFoods, [id]: data}; setCustomFoods(nd); GLOBAL_CUSTOM_FOODS = nd; window.FirebaseAPI.setDoc(window.FirebaseAPI.doc(window.FirebaseAPI.db, 'artifacts', window.FirebaseAPI.appId, 'users', user.uid, 'settings', 'customFoods'), nd); }} />}
+                        {activeTab === 'daily' && <DailyDashboard currentLog={currentLog} updateCurrentLog={updateCurrentLog} setActiveModal={setActiveModal} dailyActual={dailyActual} targets={targets} selectedDate={selectedDate} setSelectedDate={setSelectedDate} coach={coach} logs={logs} addCustomFood={(id, data) => { const nd = {...customFoods, [id]: data}; setCustomFoods(nd); GLOBAL_CUSTOM_FOODS = nd; if(window.FirebaseAPI?.setDoc) window.FirebaseAPI.setDoc(window.FirebaseAPI.doc(window.FirebaseAPI.db, 'artifacts', window.FirebaseAPI.appId, 'users', user.uid, 'settings', 'customFoods'), nd); }} />}
                         {activeTab === 'progress' && <ProgressDashboard logs={logs} profile={profile} />}
                         {activeTab === 'achievements' && <AchievementsDashboard logs={logs} profile={profile} />}
                     </div>
@@ -1064,7 +1046,7 @@
                     </div>
 
                     {/* Modals */}
-                    {activeModal === 'workout' && <WorkoutTrackerModal currentLog={currentLog} updateCurrentLog={updateCurrentLog} logs={logs} selectedDate={selectedDate} onClose={() => setActiveModal(null)} saveWorkoutTemplate={async (t) => { setWorkoutTemplate(t); await window.FirebaseAPI.setDoc(window.FirebaseAPI.doc(window.FirebaseAPI.db, 'artifacts', window.FirebaseAPI.appId, 'users', user.uid, 'settings', 'workoutTemplate'), { exercises: t }); }} />}
+                    {activeModal === 'workout' && <WorkoutTrackerModal currentLog={currentLog} updateCurrentLog={updateCurrentLog} logs={logs} selectedDate={selectedDate} onClose={() => setActiveModal(null)} saveWorkoutTemplate={async (t) => { setWorkoutTemplate(t); if(window.FirebaseAPI?.setDoc) await window.FirebaseAPI.setDoc(window.FirebaseAPI.doc(window.FirebaseAPI.db, 'artifacts', window.FirebaseAPI.appId, 'users', user.uid, 'settings', 'workoutTemplate'), { exercises: t }); }} />}
                     {activeModal === 'profile' && <ProfileSettingsMenu user={user} onClose={() => setActiveModal(null)} coach={coach} setCoach={setCoach} reminders={reminders} setReminders={setReminders} logs={logs} profile={profile} customFoods={customFoods} workoutTemplate={workoutTemplate} />}
                     
                     {/* Toasts Container */}
