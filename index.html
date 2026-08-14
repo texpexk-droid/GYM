@@ -5,7 +5,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>MY DAILY RESET - Fitness & Daily Log</title>
     
-    <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -20,21 +19,17 @@
         }
     </script>
     
-    <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     
-    <!-- React & Babel -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
     
-    <!-- Recharts -->
     <script src="https://unpkg.com/prop-types@15.7.2/prop-types.min.js"></script>
     <script src="https://unpkg.com/recharts@2.1.9/umd/Recharts.js"></script>
 
-    <!-- FontAwesome -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
     <style>
@@ -66,31 +61,11 @@
     <div id="root"></div>
 
     <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, getDoc, setDoc, collection, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
-        const defaultFirebaseConfig = { apiKey: "AIzaSy_YOUR_API_KEY_HERE", authDomain: "your-project.firebaseapp.com", projectId: "your-project" };
-        let config = defaultFirebaseConfig;
-        try { if (typeof __firebase_config !== 'undefined' && __firebase_config) config = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config; } catch (e) {}
-        let appId = 'my-daily-reset-app';
-
-        let app, db, auth;
-        let firebaseReady = false;
-        try {
-            if (config.apiKey && !config.apiKey.includes("YOUR_API_KEY")) {
-                app = initializeApp(config); 
-                db = getFirestore(app); 
-                auth = getAuth(app);
-                firebaseReady = true;
-            }
-        } catch (e) {
-            console.warn("Firebase Config Notice: Using LocalStorage mode.", e);
-        }
-
+        // In a real environment, this would initialize Firebase.
+        // For this self-contained demo, we'll mock the Firebase API setup to avoid errors
+        // and allow the app to fall back to LocalStorage mode gracefully.
         window.FirebaseAPI = { 
-            appId, auth, db, onAuthStateChanged, signOut, doc, getDoc, setDoc, collection, getDocs, signInAnonymously,
-            isReady: firebaseReady 
+            isReady: false // Force local storage mode for safety
         };
         window.dispatchEvent(new Event('firebaseLoaded'));
     </script>
@@ -149,14 +124,6 @@
             { id: 'nutrition_5', title: 'วินัยการกิน', desc: 'คุมโปรตีนเข้าเป้า 5 วัน', target: 5, icon: '🍽️' },
             { id: 'water_10', title: 'ชุ่มชื้น', desc: 'ดื่มน้ำถึง 2 ลิตรครบ 10 วัน', target: 10, icon: '💧' },
         ];
-
-        const DEFAULT_REMINDERS = {
-            meal1: { enabled: true, time: '16:00' },
-            meal2: { enabled: true, time: '20:30' },
-            workout: { enabled: true, time: '18:00' },
-            water: { enabled: true, interval: 2 },
-            sleep: { enabled: true, time: '22:00' }
-        };
 
         const calculateBMR = (w, h, a, s) => { if (!w || !h || !a) return 0; let bmr = (10 * w) + (6.25 * h) - (5 * a); return s === 'male' ? bmr + 5 : bmr - 161; };
         const calculateTDEE = (bmr, act) => bmr * ({ sedentary: 1.2, light: 1.375, moderate: 1.55, active: 1.725 }[act] || 1.2);
@@ -220,62 +187,18 @@
             return { current, max };
         };
 
-        const getAchievementsProgress = (logs, profile) => {
-            const dates = Object.keys(logs);
-            let workoutCount = 0; let nutritionCount = 0; let waterCount = 0;
-            dates.forEach(d => {
-                const l = logs[d];
-                if(l?.workout?.status === 'completed') workoutCount++;
-                const nut = calculateDailyNutrition(l);
-                const tgt = calculateTargets(calculateTDEE(calculateBMR(profile.currentWeight, profile.height, profile.age, profile.sex), profile.activityLevel), profile.currentWeight, profile.goal);
-                if(tgt.protein > 0 && nut.p >= tgt.protein * 0.85) nutritionCount++;
-                const waterL = (l?.water?.small || 0)*0.6 + (l?.water?.large || 0)*1.5;
-                if(waterL >= 2) waterCount++;
-            });
-            const streaks = calculateStreaks(logs, new Date().toISOString().split('T')[0]);
-            return ACHIEVEMENTS_DEF.map(ach => {
-                let currentVal = 0;
-                if(ach.id === 'start') currentVal = dates.length;
-                if(ach.id.includes('workout')) currentVal = workoutCount;
-                if(ach.id.includes('streak')) currentVal = streaks.max;
-                if(ach.id.includes('nutrition')) currentVal = nutritionCount;
-                if(ach.id.includes('water')) currentVal = waterCount;
-                return { ...ach, current: Math.min(currentVal, ach.target), completed: currentVal >= ach.target };
-            });
-        };
-
-        const generatePersonalInsight = (logs, profile) => {
-            const dates = Object.keys(logs).sort();
-            if(dates.length < 3) return { strengths: [], weaknesses: [], advice: "บันทึกข้อมูลเพิ่มอีกนิด เพื่อให้ AI มีข้อมูลมากพอในการวิเคราะห์พฤติกรรมของคุณนะคะ" };
-            let workoutC = 0, proteinH = 0, calOver = 0;
-            dates.forEach(d => {
-                if(logs[d]?.workout?.status === 'completed') workoutC++;
-                const nut = calculateDailyNutrition(logs[d]);
-                const tgt = calculateTargets(calculateTDEE(calculateBMR(profile.currentWeight, profile.height, profile.age, profile.sex), profile.activityLevel), profile.currentWeight, profile.goal);
-                if(tgt.protein > 0 && nut.p >= tgt.protein * 0.85) proteinH++;
-                if(tgt.calories > 0 && nut.kcal > tgt.calories + 100) calOver++;
-            });
-            let strengths = [], weaknesses = [];
-            if(workoutC >= dates.length * 0.4) strengths.push('สม่ำเสมอในการออกกำลังกาย'); else weaknesses.push('ความถี่ในการออกกำลังกายยังค่อนข้างน้อย');
-            if(proteinH >= dates.length * 0.5) strengths.push('ควบคุมปริมาณโปรตีนได้ดีเยี่ยม'); else weaknesses.push('โปรตีนยังไม่ถึงเป้าบ่อยครั้ง');
-            if(calOver >= dates.length * 0.3) weaknesses.push('พลังงาน (Calories) เกินเป้าหมายบ่อยครั้ง');
-            let advice = strengths.length > weaknesses.length ? "ภาพรวมทำได้ดีมากครับ! รักษาวินัยแบบนี้ต่อไป ร่างกายจะเปลี่ยนแปลงในทางที่ดีแน่นอน 🏆" : weaknesses.length > 0 ? `เป้าหมายถัดไป: ลองให้ความสำคัญกับ ${weaknesses[0]} เพื่อผลลัพธ์ที่ดียิ่งขึ้นครับ 💪` : "ทำได้ดีครับ สู้ต่อไป!";
-            return { strengths, weaknesses, advice };
-        };
-
-        // --- COMPONENTS ---
-        const CoachAvatar = ({ url, size = 'md', className = '' }) => {
-            const szClass = { 'sm': 'w-8 h-8 text-sm', 'md': 'w-12 h-12 text-xl', 'lg': 'w-20 h-20 text-3xl' }[size] || 'w-12 h-12 text-xl';
-            if (url) return <img src={url} alt="Coach" className={`${szClass} rounded-full object-cover shadow-sm border-2 border-white ${className}`} onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/150x150/E6F3FF/3B82F6?text=Coach'; }} />;
-            return <div className={`${szClass} rounded-full bg-gradient-to-br from-blue-100 to-indigo-50 text-blue-500 flex items-center justify-center font-bold shadow-sm border-2 border-white ${className}`}>🤖</div>;
-        };
-
         const ChibiCoach = ({ state = 'welcome', message, className = '', coachProfile = null }) => {
-            let imgSrc = coachProfile?.images?.[state]?.url || (state === 'welcome' ? coachProfile?.imageUrl : null);
+            // Updated to handle the specific image file gracefully
+            let imgSrc = coachProfile?.images?.[state]?.url || (state === 'welcome' ? (coachProfile?.imageUrl || 'image_d1775f.png') : null);
+            
             return (
                 <div className={`flex items-start gap-3 sm:gap-5 ${className}`}>
                     <div className="relative shrink-0 z-10 w-24 h-24 sm:w-28 sm:h-28 self-end">
-                        {imgSrc ? <img src={imgSrc} alt="Coach" className="w-full h-full object-cover rounded-full shadow-sm border-2 border-white coach-bounce bg-white" onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/150x150/E6F3FF/3B82F6?text=🤖'; }} /> : <div className="w-full h-full rounded-full bg-gradient-to-br from-blue-100 to-indigo-50 text-blue-500 flex items-center justify-center font-bold shadow-sm border-2 border-white coach-bounce text-4xl">🤖</div>}
+                        {imgSrc ? (
+                            <img src={imgSrc} alt="Coach" className="w-full h-full object-cover rounded-full shadow-sm border-2 border-white coach-bounce bg-white" onError={(e) => { e.target.onerror = null; e.target.src = 'https://placehold.co/150x150/E6F3FF/3B82F6?text=🤖'; }} />
+                        ) : (
+                            <div className="w-full h-full rounded-full bg-gradient-to-br from-blue-100 to-indigo-50 text-blue-500 flex items-center justify-center font-bold shadow-sm border-2 border-white coach-bounce text-4xl">🤖</div>
+                        )}
                     </div>
                     {message && (
                         <div className="flex-1 max-w-[75%] sm:max-w-md pt-4">
@@ -318,7 +241,7 @@
                             <h3 className="font-bold text-slate-800 flex items-center gap-2"><i className="fa-solid fa-pen-to-square text-orange-500"></i> แก้ไขอาหาร ({isCompleted ? 'กินจริง' : 'แผน'})</h3>
                             <button onClick={onClose} className="w-8 h-8 bg-white rounded-full flex items-center justify-center text-slate-400 shadow-sm border border-slate-200"><i className="fa-solid fa-xmark"></i></button>
                         </div>
-                        <div className="p-4 overflow-y-auto flex-1 bg-white">
+                        <div className="p-4 overflow-y-auto flex-1 bg-white custom-scrollbar">
                             <div className="space-y-3 mb-6">
                                 <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">รายการอาหาร</h4>
                                 {foods.length === 0 && <div className="text-center text-slate-400 text-sm py-4 italic border-2 border-dashed border-slate-100 rounded-xl">ยังไม่มีรายการอาหาร</div>}
@@ -374,7 +297,7 @@
                                 </div>
                             )}
                         </div>
-                        <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between shadow-[0_-10px_20px_rgba(0,0,0,0.02)] pb-8 sm:pb-4">
+                        <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between shadow-[0_-10px_20px_rgba(0,0,0,0.02)] pb-8 sm:pb-4 rounded-b-3xl">
                             <div><div className="text-[10px] font-bold text-slate-500 uppercase">รวมพลังงานมื้อนี้</div><div className="font-black text-orange-600 text-xl">{totalMacros.kcal} <span className="text-sm font-normal text-slate-600">kcal</span></div></div>
                             <button onClick={handleSave} className="bg-slate-800 text-white px-8 py-3.5 rounded-xl font-bold shadow-md hover:bg-slate-700 transition-colors flex items-center gap-2"><i className="fa-solid fa-floppy-disk"></i> บันทึก</button>
                         </div>
@@ -404,530 +327,385 @@
             if(avgReps >= 12 && lastSetRPE <= 7) { recWeight += 2.5; msg = `รอบก่อนยก ${maxWeight}kg สบายมาก ลองเพิ่มน้ำหนักท้าทายตัวเองนิดนึงนะคะ 💪`; trend = 'up'; } 
             else if (avgReps < 8 || lastSetRPE >= 9) { recWeight = Math.max(0, maxWeight - 2.5); msg = `ฟอร์มรอบก่อนตึงไปนิด ลองถอยน้ำหนักลงมาเน้นโฟกัสดีกว่าค่ะ 🧠`; trend = 'down'; } 
             else { msg = `ทำได้ดีมาก! รักษาน้ำหนัก ${maxWeight}kg ไว้ แล้วลองโฟกัสให้ลึกขึ้นนะคะ 🔥`; }
-            return { isNew: false, prevWeight: maxWeight, prevReps: avgReps, prevSets: validSets.length, targetWeight: recWeight > 0 ? recWeight : 'Bar', message: msg, trend };
+            return { isNew: false, message: msg, targetWeight: recWeight, lastWeight: maxWeight, lastReps: avgReps, trend };
         };
 
-        const WorkoutTrackerModal = ({ currentLog, updateCurrentLog, logs, selectedDate, onClose, saveWorkoutTemplate }) => {
-            const [workoutData, setWorkoutData] = React.useState(JSON.parse(JSON.stringify(currentLog.workout || DEFAULT_SCHEDULE.workout)));
-            const [isEditMode, setIsEditMode] = React.useState(false);
-
-            const handleExChange = (idx, field, value) => { const updated = {...workoutData}; updated.exercises[idx][field] = value; setWorkoutData(updated); };
-            const addExercise = () => { const updated = {...workoutData}; updated.exercises.push({ id: generateId(), pair: "ท่าใหม่", name: "New Exercise", target: "10-12 ครั้ง", status: "pending", sets: createDefaultSets(3) }); setWorkoutData(updated); };
-            const removeExercise = (idx) => { if(confirm("ต้องการลบท่านี้ออกหรือไม่?")) { const updated = {...workoutData}; updated.exercises.splice(idx, 1); setWorkoutData(updated); } };
+        const WorkoutTrackerModal = ({ workoutData, updateCurrentLog, onClose, logs, currentDate }) => {
+            const [localWorkout, setLocalWorkout] = React.useState(JSON.parse(JSON.stringify(workoutData)));
+            const [activeExerciseIdx, setActiveExerciseIdx] = React.useState(0);
             
-            const handleSaveTemplate = async () => {
-                if(confirm("บันทึกตารางนี้เป็น 'ตารางประจำ (Template)' สำหรับวันอื่นๆ ในอนาคตด้วยหรือไม่?")) {
-                    const cleanTemplate = workoutData.exercises.map(ex => ({ ...ex, status: 'pending', sets: ex.sets.map(s => ({...s, weight: "", reps: "", rpe: 7, completed: false})) }));
-                    saveWorkoutTemplate(cleanTemplate); alert("บันทึกตารางประจำสำเร็จแล้ว!"); setIsEditMode(false);
+            const handleUpdateSet = (exIdx, setIdx, field, value) => {
+                const updated = { ...localWorkout };
+                updated.exercises[exIdx].sets[setIdx][field] = value;
+                if (['weight', 'reps'].includes(field)) {
+                    const set = updated.exercises[exIdx].sets[setIdx];
+                    set.completed = !!(set.weight && set.reps);
                 }
+                setLocalWorkout(updated);
             };
 
-            const handleSetChange = (exIndex, setIndex, field, value) => { const updated = { ...workoutData }; updated.exercises[exIndex].sets[setIndex][field] = value; setWorkoutData(updated); };
-            const toggleSetComplete = (exIndex, setIndex) => { const updated = { ...workoutData }; updated.exercises[exIndex].sets[setIndex].completed = !updated.exercises[exIndex].sets[setIndex].completed; setWorkoutData(updated); };
-            const addSet = (exIndex) => { const updated = { ...workoutData }; const prevSet = updated.exercises[exIndex].sets[updated.exercises[exIndex].sets.length - 1]; updated.exercises[exIndex].sets.push({ id: generateId(), weight: prevSet ? prevSet.weight : "", reps: prevSet ? prevSet.reps : "", rpe: prevSet ? prevSet.rpe : 7, completed: false }); setWorkoutData(updated); };
-            const removeSet = (exIndex, setIndex) => { const updated = { ...workoutData }; if (updated.exercises[exIndex].sets.length > 1) { updated.exercises[exIndex].sets.splice(setIndex, 1); setWorkoutData(updated); } };
+            const toggleSetCompletion = (exIdx, setIdx) => {
+                const updated = { ...localWorkout };
+                updated.exercises[exIdx].sets[setIdx].completed = !updated.exercises[exIdx].sets[setIdx].completed;
+                setLocalWorkout(updated);
+            };
 
-            const handleSave = () => { updateCurrentLog(p => ({ ...p, workout: { ...workoutData, status: 'completed', reason: '' } })); onClose(); };
-            const groupedExercises = workoutData.exercises.reduce((acc, ex, index) => { let g = ex.pair || "ท่าอื่นๆ"; if (!acc[g]) acc[g] = []; acc[g].push({ ...ex, originalIndex: index }); return acc; }, {});
+            const handleSave = () => {
+                const isCompleted = localWorkout.exercises.some(ex => ex.sets.some(s => s.completed));
+                updateCurrentLog(prev => ({ ...prev, workout: { ...localWorkout, status: isCompleted ? 'completed' : 'pending' } }));
+                onClose();
+            };
+
+            const activeEx = localWorkout.exercises[activeExerciseIdx];
+            const aiRec = getAIWorkoutRecommendation(activeEx.name, logs, currentDate);
 
             return (
                 <div className="fixed inset-0 bg-slate-900/80 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 modal-overlay backdrop-blur-sm">
-                    <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg h-[90vh] sm:h-auto sm:max-h-[90vh] flex flex-col modal-content shadow-2xl">
-                        <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-800 text-white rounded-t-3xl sm:rounded-t-3xl relative overflow-hidden">
-                            <h3 className="font-black flex items-center gap-2 text-lg z-10"><i className="fa-solid fa-dumbbell text-blue-400"></i> บันทึกเวทเทรนนิ่ง</h3>
-                            <div className="flex gap-2 z-10">
-                                <button onClick={() => setIsEditMode(!isEditMode)} className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${isEditMode ? 'bg-blue-500 text-white shadow-md' : 'bg-white/10 text-blue-300 hover:bg-white/20'}`}><i className="fa-solid fa-pen"></i></button>
-                                <button onClick={onClose} className="w-8 h-8 bg-white/10 rounded-full flex items-center justify-center text-slate-300 hover:bg-white/20 transition-colors"><i className="fa-solid fa-xmark"></i></button>
-                            </div>
+                    <div className="bg-slate-50 rounded-t-3xl sm:rounded-3xl w-full max-w-lg h-[90vh] sm:h-[85vh] flex flex-col modal-content shadow-2xl overflow-hidden relative">
+                        <div className="p-4 bg-slate-800 text-white flex justify-between items-center rounded-t-3xl sm:rounded-t-none z-10 shadow-md">
+                            <h3 className="font-bold text-lg flex items-center gap-2"><i className="fa-solid fa-dumbbell text-blue-400"></i> บันทึกการฝึก (Workout Log)</h3>
+                            <button onClick={onClose} className="w-8 h-8 bg-slate-700/50 hover:bg-slate-600 rounded-full flex items-center justify-center text-slate-300 transition-colors"><i className="fa-solid fa-xmark"></i></button>
                         </div>
-                        
-                        <div className="p-4 overflow-y-auto flex-1 bg-slate-50 space-y-6">
-                            {isEditMode ? (
-                                <div className="space-y-4">
-                                    <div className="bg-blue-50 p-3 rounded-xl border border-blue-100 text-xs text-blue-800 font-bold flex gap-2"><i className="fa-solid fa-info-circle mt-0.5"></i> โหมดแก้ไขตาราง: จัดกลุ่ม (Pair) ท่าเดียวกันเพื่อให้แสดงเป็น Superset ได้</div>
-                                    {workoutData.exercises.map((ex, idx) => (
-                                        <div key={ex.id} className="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm space-y-2">
-                                            <div className="flex justify-between items-center mb-1"><span className="text-[10px] font-bold text-slate-400 uppercase">ท่าที่ {idx+1}</span><button onClick={() => removeExercise(idx)} className="text-[10px] text-rose-500 font-bold bg-rose-50 px-2 py-1 rounded-md"><i className="fa-solid fa-trash mr-1"></i>ลบท่านี้</button></div>
-                                            <div><label className="text-[10px] font-bold text-slate-500">ชื่อกลุ่ม / คู่</label><input type="text" value={ex.pair||''} onChange={(e) => handleExChange(idx, 'pair', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg outline-none" placeholder="เช่น คู่ที่ 1 (อก + หลัง)" /></div>
-                                            <div><label className="text-[10px] font-bold text-slate-500">ชื่อท่าออกกำลังกาย</label><input type="text" value={ex.name} onChange={(e) => handleExChange(idx, 'name', e.target.value)} className="w-full p-2 text-sm font-bold border border-slate-200 rounded-lg outline-none" /></div>
-                                            <div><label className="text-[10px] font-bold text-slate-500">เป้าหมาย (Reps)</label><input type="text" value={ex.target} onChange={(e) => handleExChange(idx, 'target', e.target.value)} className="w-full p-2 text-xs border border-slate-200 rounded-lg outline-none" placeholder="เช่น 10-12 ครั้ง" /></div>
+                        <div className="flex-1 overflow-hidden flex flex-col sm:flex-row relative z-0">
+                            <div className="w-full sm:w-1/3 bg-white border-r border-slate-200 overflow-y-auto custom-scrollbar flex-shrink-0 border-b sm:border-b-0 h-[30%] sm:h-full">
+                                {localWorkout.exercises.map((ex, idx) => {
+                                    const isDone = ex.sets.every(s => s.completed);
+                                    const partiallyDone = ex.sets.some(s => s.completed);
+                                    return (
+                                        <div key={ex.id} onClick={() => setActiveExerciseIdx(idx)} className={`p-4 border-b border-slate-100 cursor-pointer transition-all border-l-4 ${activeExerciseIdx === idx ? 'bg-blue-50/50 border-l-blue-500' : 'hover:bg-slate-50 border-l-transparent'}`}>
+                                            <div className="text-[10px] text-slate-400 font-bold mb-1">{ex.pair}</div>
+                                            <div className="font-bold text-sm text-slate-800 leading-tight mb-2">{ex.name}</div>
+                                            <div className="flex justify-between items-center">
+                                                <span className="text-xs bg-slate-100 px-2 py-0.5 rounded text-slate-600">{ex.target}</span>
+                                                {isDone ? <i className="fa-solid fa-circle-check text-green-500 text-sm"></i> : partiallyDone ? <i className="fa-solid fa-spinner text-blue-400 text-sm animate-spin-slow"></i> : <i className="fa-regular fa-circle text-slate-300 text-sm"></i>}
+                                            </div>
                                         </div>
-                                    ))}
-                                    <button onClick={addExercise} className="w-full py-3 border-2 border-dashed border-blue-200 text-blue-500 font-bold text-xs rounded-xl flex justify-center items-center gap-1"><i className="fa-solid fa-plus"></i> เพิ่มท่าฝึกใหม่</button>
-                                    <button onClick={handleSaveTemplate} className="w-full py-3.5 bg-slate-800 text-white font-bold text-sm rounded-xl shadow-md flex justify-center items-center gap-2"><i className="fa-solid fa-floppy-disk"></i> บันทึกเป็นตารางประจำ (Template)</button>
+                                    );
+                                })}
+                            </div>
+                            <div className="w-full sm:w-2/3 bg-slate-50 overflow-y-auto custom-scrollbar flex-1 h-[70%] sm:h-full p-4 relative z-0">
+                                <div className="mb-6">
+                                    <div className="inline-block bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-1 rounded-md mb-2">{activeEx.pair}</div>
+                                    <h4 className="text-2xl font-black text-slate-800 mb-1 leading-none">{activeEx.name}</h4>
+                                    <p className="text-slate-500 text-sm font-medium">เป้าหมาย: <span className="text-blue-600">{activeEx.target}</span></p>
                                 </div>
-                            ) : (
-                                <React.Fragment>
-                                    {Object.entries(groupedExercises).map(([groupName, groupExs]) => (
-                                        <div key={groupName} className="bg-slate-200/50 p-2.5 sm:p-3 rounded-3xl border border-slate-200 shadow-inner space-y-3">
-                                            <h4 className="font-black text-slate-700 text-sm ml-2 mt-1 flex items-center gap-2"><i className="fa-solid fa-layer-group text-blue-500"></i> {groupName}</h4>
-                                            {groupExs.map((exercise) => {
-                                                const exIdx = exercise.originalIndex;
-                                                const aiRec = getAIWorkoutRecommendation(exercise.name, logs, selectedDate);
-                                                return (
-                                                    <div key={exercise.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-                                                        <div className="bg-slate-100/50 p-4 border-b border-slate-200">
-                                                            <div className="flex justify-between items-center mb-2"><h5 className="font-black text-slate-800">{exercise.name}</h5><span className="text-[10px] font-bold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-md">เป้า: {exercise.target}</span></div>
-                                                            <div className="text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm flex items-start gap-2"><span className="text-lg">🤖</span><div><span className="font-bold text-blue-700 block mb-0.5">แนะนำ: น้ำหนัก {aiRec.targetWeight} {aiRec.targetWeight!=='เบาๆ'&&aiRec.targetWeight!=='-'?'kg':''}</span>{aiRec.message}</div></div>
-                                                            {!aiRec.isNew && <div className="mt-2 text-[9px] text-slate-400 font-bold text-right">ครั้งก่อน: {aiRec.prevWeight}kg × {aiRec.prevReps} reps</div>}
-                                                        </div>
-                                                        <div className="p-3">
-                                                            <div className="grid grid-cols-12 gap-1 text-[10px] font-bold text-slate-400 uppercase text-center mb-2 px-1"><div className="col-span-2">Set</div><div className="col-span-3">kg</div><div className="col-span-3">Reps</div><div className="col-span-2">RPE</div><div className="col-span-2">เสร็จ</div></div>
-                                                            <div className="space-y-2">
-                                                                {exercise.sets.map((set, setIdx) => (
-                                                                    <div key={set.id} className={`grid grid-cols-12 gap-1.5 items-center p-1.5 rounded-xl transition-colors ${set.completed ? 'bg-emerald-50' : 'bg-slate-50'}`}>
-                                                                        <div className="col-span-2 text-center text-xs font-bold text-slate-500">{setIdx + 1}</div>
-                                                                        <div className="col-span-3"><input type="number" placeholder="-" value={set.weight} onChange={(e) => handleSetChange(exIdx, setIdx, 'weight', e.target.value)} disabled={set.completed} className="w-full text-center p-1.5 text-xs font-bold rounded-lg border border-slate-200 outline-none bg-white disabled:bg-transparent" /></div>
-                                                                        <div className="col-span-3"><input type="number" placeholder="-" value={set.reps} onChange={(e) => handleSetChange(exIdx, setIdx, 'reps', e.target.value)} disabled={set.completed} className="w-full text-center p-1.5 text-xs font-bold rounded-lg border border-slate-200 outline-none bg-white disabled:bg-transparent" /></div>
-                                                                        <div className="col-span-2"><select value={set.rpe} onChange={(e) => handleSetChange(exIdx, setIdx, 'rpe', e.target.value)} disabled={set.completed} className="w-full text-center p-1.5 text-[10px] font-bold rounded-lg border border-slate-200 outline-none bg-white appearance-none disabled:bg-transparent"><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></div>
-                                                                        <div className="col-span-2 flex justify-center items-center gap-1">
-                                                                            <button onClick={() => toggleSetComplete(exIdx, setIdx)} className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors shadow-sm ${set.completed ? 'bg-emerald-500 text-white' : 'bg-white border border-slate-200 text-slate-300'}`}><i className="fa-solid fa-check text-xs"></i></button>
-                                                                            {!set.completed && exercise.sets.length > 1 && <button onClick={() => removeSet(exIdx, setIdx)} className="w-6 h-6 text-slate-300 rounded flex items-center justify-center"><i className="fa-solid fa-minus text-[10px]"></i></button>}
-                                                                        </div>
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                            <button onClick={() => addSet(exIdx)} className="w-full mt-3 py-2 border-2 border-dashed border-slate-200 rounded-xl text-xs font-bold text-slate-400"><i className="fa-solid fa-plus"></i> เพิ่มเซ็ต</button>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
+                                <div className="mb-6 bg-gradient-to-r from-blue-500 to-indigo-600 p-4 rounded-2xl shadow-lg text-white relative overflow-hidden group">
+                                    <div className="absolute -right-4 -bottom-4 opacity-10 group-hover:scale-110 transition-transform duration-500"><i className="fa-solid fa-robot text-8xl"></i></div>
+                                    <div className="flex items-start gap-3 relative z-10">
+                                        <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center shrink-0 backdrop-blur-sm border border-white/30 text-xl shadow-inner">🤖</div>
+                                        <div><div className="text-xs font-bold text-blue-100 uppercase tracking-wider mb-1 flex items-center gap-1"><i className="fa-solid fa-bolt text-yellow-300"></i> AI โค้ชแนะนำ</div><div className="text-sm font-medium leading-relaxed drop-shadow-sm">{aiRec.message}</div></div>
+                                    </div>
+                                    {!aiRec.isNew && (
+                                        <div className="mt-4 pt-3 border-t border-white/20 grid grid-cols-3 gap-2 text-center relative z-10">
+                                            <div className="bg-white/10 rounded-xl p-2 backdrop-blur-sm"><div className="text-[10px] text-blue-200">ครั้งก่อน (kg)</div><div className="font-bold">{aiRec.lastWeight}</div></div>
+                                            <div className="bg-white/10 rounded-xl p-2 backdrop-blur-sm"><div className="text-[10px] text-blue-200">ทำได้ (ครั้ง)</div><div className="font-bold">{aiRec.lastReps}</div></div>
+                                            <div className="bg-white/20 rounded-xl p-2 border border-white/30 backdrop-blur-sm"><div className="text-[10px] font-bold text-yellow-200">เป้าหมายรอบนี้</div><div className="font-bold text-yellow-300">{aiRec.targetWeight}</div></div>
                                         </div>
-                                    ))}
-                                </React.Fragment>
-                            )}
-                        </div>
-                        {!isEditMode && (
-                            <div className="p-4 bg-white border-t border-slate-100 flex items-center justify-between pb-8 sm:pb-4 shadow-[0_-10px_20px_rgba(0,0,0,0.02)]">
-                                <div className="text-xs font-bold text-slate-500">รวม <span className="text-blue-600">{workoutData.exercises.length}</span> ท่า</div>
-                                <button onClick={handleSave} className="bg-slate-800 text-white px-8 py-3.5 rounded-xl font-bold shadow-md hover:bg-slate-700 flex items-center gap-2"><i className="fa-solid fa-floppy-disk"></i> บันทึกผลการฝึก</button>
-                            </div>
-                        )}
-                    </div>
-                </div>
-            );
-        };
-
-        const DailyDashboard = ({ currentLog, updateCurrentLog, setActiveModal, dailyActual, targets, selectedDate, setSelectedDate, coach, logs, addCustomFood }) => {
-            const [editingMealKey, setEditingMealKey] = React.useState(null);
-
-            const getWeekDays = (dateStr) => { const curr = new Date(dateStr); const day = curr.getDay(); const diff = curr.getDate() - day + (day === 0 ? -6 : 1); return Array.from({length: 7}).map((_, i) => { const d = new Date(curr); d.setDate(diff + i); return d.toISOString().split('T')[0]; }); };
-            const weekDays = getWeekDays(selectedDate); const dayNames = ['จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.', 'อา.'];
-            const dayOfWeek = new Date(selectedDate).getDay(); const isCardioDay = [1, 3, 5].includes(dayOfWeek);
-            const cardioData = currentLog.cardio || { morning: {status: 'pending'}, postWorkout: {status: 'pending'} };
-
-            const streaks = calculateStreaks(logs, selectedDate);
-            const recovery = analyzeRecovery(logs, selectedDate);
-
-            const { text: aiMessage, state: aiState } = React.useMemo(() => {
-                let pDiff = targets.protein - dailyActual.p; let cDiff = targets.calories - dailyActual.kcal;
-                if (streaks.current > 0 && [3,7,14,30].includes(streaks.current) && currentLog.workout?.status === 'completed') return { text: `เก่งมาก! ทำต่อเนื่อง Streak ${streaks.current} วันแล้ว ภูมิใจแทนเลยค่ะ 🎉`, state: 'milestone' };
-                if (recovery.status === 'red') return { text: recovery.message, state: recovery.coach };
-                if (dailyActual.kcal === 0 && currentLog.workout?.status !== 'completed') return { text: "พร้อมลุยวันนี้หรือยังคะ? เริ่มบันทึกมื้ออาหารหรือการฝึกเพื่อเช็คความก้าวหน้าได้เลย ✌️", state: "welcome" };
-                if (pDiff > 0 && currentLog.workout?.status !== 'completed') return { text: `โปรตีนขาดอีก ${pDiff.toFixed(1)}g วันนี้มีสอนวิเคราะห์น้ำหนักเวทอัจฉริยะไว้ให้ด้วยนะคะ 💪`, state: recovery.status === 'yellow' ? recovery.coach : "workout" };
-                if (pDiff <= 0 && currentLog.workout?.status === 'completed') return { text: `ยอดเยี่ยม! วันนี้ออกกำลังครบ กินโปรตีนถึงเป้า พักผ่อนให้เต็มที่เพื่อสร้างกล้ามเนื้อนะคะ 🏆`, state: "complete" };
-                if (cDiff < 0) return { text: `วันนี้พลังงานแอบเกินมา ${Math.abs(cDiff).toFixed(0)} kcal มื้อถัดไปเลี่ยงของทอดของมันน้า 🥺`, state: "encouragement" };
-                if (currentLog.workout?.status === 'completed') return { text: `บันทึกเวทเรียบร้อย! ข้อมูลถูกเก็บสถิติให้ AI วิเคราะห์น้ำหนักครั้งต่อไปแล้วค่ะ 😴`, state: "rest" };
-                return { text: `ยังขาดโปรตีน ${Math.max(0, pDiff).toFixed(1)}g และเหลือพลังงาน ${Math.max(0, cDiff).toFixed(0)} kcal สู้ๆ ค่ะ 🎯`, state: "weekly" };
-            }, [currentLog, dailyActual, targets, recovery, streaks]);
-
-            const updateWater = (type, delta) => updateCurrentLog(p => { let newW = { small: 0, large: 0 }; if (typeof p.water === 'object' && p.water !== null) newW = { ...p.water }; else if (typeof p.water === 'number') newW.small = p.water; newW[type] = Math.max(0, (newW[type] || 0) + delta); return { ...p, water: newW }; });
-            const handleTimeChange = (e, fieldPath) => { let val = e.target.value.replace(/[^0-9]/g, ''); if (val.length >= 3) val = val.slice(0,2) + ':' + val.slice(2,4); updateCurrentLog(p => { let newP = { ...p }; let curr = newP; for (let i = 0; i < fieldPath.length - 1; i++) { if (!curr[fieldPath[i]]) curr[fieldPath[i]] = {}; curr = curr[fieldPath[i]]; } curr[fieldPath[fieldPath.length - 1]] = val; return newP; }); };
-
-            const renderMeal = (mealKey, title, fallbackTime) => {
-                const mealData = currentLog[mealKey] || { status: 'pending', plannedFoods: [], actualFoods: [], reason: '' };
-                const isCompleted = mealData.status === 'completed'; const isSkipped = mealData.status === 'skipped';
-                const defaultMeal = DEFAULT_SCHEDULE[mealKey] || { plannedFoods: [] };
-                let displayFoods = isCompleted || isSkipped ? (mealData.actualFoods || []) : (mealData.plannedFoods?.length > 0 ? mealData.plannedFoods : defaultMeal.plannedFoods);
-                let currentMacros = isCompleted ? calculateFoodListMacros(displayFoods) : (isSkipped ? {kcal:0,p:0,c:0,f:0} : calculateFoodListMacros(displayFoods));
-                const plannedMacros = calculateFoodListMacros(mealData.plannedFoods?.length > 0 ? mealData.plannedFoods : defaultMeal.plannedFoods);
-                const kcalDiff = isCompleted ? (currentMacros.kcal - plannedMacros.kcal) : 0;
-                let timeForInput = (mealData.time || defaultMeal.time || fallbackTime).replace(' น.', '').trim();
-
-                const handleToggle = () => updateCurrentLog(p => ({ ...p, [mealKey]: { ...p[mealKey], status: isCompleted ? 'pending' : 'completed', actualFoods: isCompleted ? [] : (p[mealKey]?.plannedFoods?.length > 0 ? p[mealKey].plannedFoods : defaultMeal.plannedFoods), reason: '' } }));
-                const handleSkip = () => updateCurrentLog(p => ({ ...p, [mealKey]: { ...p[mealKey], status: isSkipped ? 'pending' : 'skipped', actualFoods: [], reason: isSkipped ? '' : (p[mealKey]?.reason || '') } }));
-
-                return (
-                    <div className={`rounded-2xl p-4 border transition-all ${isCompleted ? 'bg-emerald-50 border-emerald-100 shadow-inner' : isSkipped ? 'bg-slate-100 border-slate-200 opacity-70' : 'bg-slate-50 border-slate-100 hover:bg-slate-100'}`}>
-                        <div className="flex justify-between items-start mb-3">
-                            <div>
-                                <h4 className={`font-bold flex items-center gap-2 ${isCompleted ? 'text-emerald-700' : isSkipped ? 'text-slate-500 line-through' : 'text-slate-800'}`}>{isCompleted ? <i className="fa-solid fa-circle-check"></i> : isSkipped ? <i className="fa-solid fa-ban"></i> : <i className="fa-regular fa-circle text-slate-300"></i>} {title}</h4>
-                                <div className="flex items-center gap-2 mt-1.5">
-                                    <div className="relative"><input type="text" value={timeForInput} onChange={(e)=>handleTimeChange(e, [mealKey, 'time'])} disabled={isCompleted || isSkipped} maxLength="5" placeholder="12:00" className="time-input pl-6 pr-2 py-1 text-xs font-bold rounded-md border outline-none w-[65px] bg-white border-slate-200" /><i className="fa-regular fa-clock absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400"></i></div>
-                                    <span className={`text-[11px] font-bold ${isCompleted ? 'text-emerald-600' : 'text-slate-500'}`}>• {currentMacros.kcal} kcal</span>
+                                    )}
                                 </div>
-                            </div>
-                            <div className="flex flex-col gap-1.5 items-end">
-                                <button onClick={handleSkip} className={`text-[10px] font-bold px-3 py-1 rounded-lg transition-colors ${isSkipped ? 'bg-slate-700 text-white shadow-sm' : 'bg-slate-200 text-slate-600'}`}>{isSkipped ? 'ยกเลิก' : 'ไม่ได้ทาน'}</button>
-                                <button onClick={handleToggle} disabled={isSkipped} className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50 ${isCompleted ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-600 text-white shadow-sm'}`}>{isCompleted ? 'ยกเลิก' : 'ทานแล้ว'}</button>
-                            </div>
-                        </div>
-                        {isSkipped ? (
-                            <div className="mt-3 pt-3 border-t border-slate-200/60"><input type="text" value={mealData.reason || ''} onChange={(e)=>updateCurrentLog(p=>({...p,[mealKey]:{...(p[mealKey]||{}),reason:e.target.value}}))} placeholder="ระบุเหตุผลที่ไม่ได้ทาน..." className="w-full text-xs p-2 bg-white border border-slate-200 rounded-lg outline-none" /></div>
-                        ) : (
-                            <React.Fragment>
-                                <div className="flex justify-between items-center mt-2 pt-3 border-t border-slate-200/60"><span className="text-[10px] font-bold text-slate-400 uppercase">รายการอาหาร</span><button onClick={() => setEditingMealKey(mealKey)} className="text-[10px] font-bold text-orange-500 bg-orange-50 px-2 py-1 rounded-md flex items-center gap-1"><i className="fa-solid fa-pen-to-square"></i> แก้ไข</button></div>
-                                {displayFoods.length > 0 ? (
-                                    <div className="space-y-1.5 mt-2">
-                                        {displayFoods.map((f, i) => { const base = getFoodDB()[f.id] || {}; return <div key={i} className={`flex justify-between items-center text-xs ${isCompleted ? 'text-slate-500' : 'text-slate-700'}`}><span>- {base.name || f.id}</span><span className="font-bold">{f.amount} {base.unit || 'g'}</span></div>; })}
+                                <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden mb-8">
+                                    <div className="grid grid-cols-12 gap-2 p-3 bg-slate-100 border-b border-slate-200 text-xs font-bold text-slate-500 text-center uppercase tracking-wider">
+                                        <div className="col-span-2">Set</div><div className="col-span-3 text-left">kg</div><div className="col-span-3 text-left">Reps</div><div className="col-span-2">RPE</div><div className="col-span-2"><i className="fa-solid fa-check"></i></div>
                                     </div>
-                                ) : <div className="text-xs text-slate-400 mt-2 italic">ไม่มีรายการอาหาร</div>}
-                                {isCompleted && (
-                                    <div className="mt-3 p-3 bg-white/60 rounded-xl border border-emerald-100/50 shadow-sm text-xs">
-                                        <div className="flex justify-between items-center mb-1"><span className="text-slate-500 font-bold">แผนเดิม:</span><span className="text-slate-700">{plannedMacros.kcal} kcal</span></div>
-                                        <div className="flex justify-between items-center mb-1"><span className="text-slate-500 font-bold">กินจริง:</span><span className="text-emerald-600 font-black">{currentMacros.kcal} kcal</span></div>
-                                        <div className="flex justify-between items-center pt-1.5 border-t border-slate-200/50 mt-1"><span className="text-slate-500 font-bold">ส่วนต่าง:</span><span className={`font-black ${kcalDiff > 0 ? 'text-rose-500' : kcalDiff < 0 ? 'text-emerald-500' : 'text-slate-500'}`}>{kcalDiff > 0 ? '+' : ''}{kcalDiff} kcal</span></div>
-                                    </div>
-                                )}
-                            </React.Fragment>
-                        )}
-                    </div>
-                );
-            };
-
-            const renderWorkoutOrCardio = (type, title, icon, data, fallbackStatus) => {
-                const isCompleted = data?.status === 'completed'; const isSkipped = data?.status === 'skipped';
-                const toggleComplete = () => updateCurrentLog(p => { let newP = {...p}; if (type === 'cardioMorning') newP.cardio = {...(newP.cardio||{}), morning: {...(newP.cardio?.morning||{}), status: isCompleted ? 'pending' : 'completed', reason: ''}}; if (type === 'cardioPost') newP.cardio = {...(newP.cardio||{}), postWorkout: {...(newP.cardio?.postWorkout||{}), status: isCompleted ? 'pending' : 'completed', reason: ''}}; return newP; });
-                const toggleSkip = () => updateCurrentLog(p => { let newP = {...p}; if (type === 'workout') newP.workout = {...newP.workout, status: isSkipped ? 'pending' : 'skipped', reason: isSkipped ? '' : newP.workout?.reason||''}; if (type === 'cardioMorning') newP.cardio = {...(newP.cardio||{}), morning: {...(newP.cardio?.morning||{}), status: isSkipped ? 'pending' : 'skipped', reason: isSkipped ? '' : newP.cardio?.morning?.reason||''}}; if (type === 'cardioPost') newP.cardio = {...(newP.cardio||{}), postWorkout: {...(newP.cardio?.postWorkout||{}), status: isSkipped ? 'pending' : 'skipped', reason: isSkipped ? '' : newP.cardio?.postWorkout?.reason||''}}; return newP; });
-                return (
-                    <div className={`rounded-2xl p-4 border transition-all flex flex-col gap-3 ${isCompleted ? 'bg-emerald-50 border-emerald-100 shadow-inner' : isSkipped ? 'bg-slate-100 border-slate-200 opacity-70' : 'bg-slate-50 border-slate-100 shadow-sm'}`}>
-                        <div className="flex items-center justify-between w-full">
-                            <div className={`flex items-center gap-4 ${type === 'workout' && !isSkipped ? 'cursor-pointer' : ''}`} onClick={() => type === 'workout' && !isSkipped ? setActiveModal('workout') : null}>
-                                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-xl shadow-sm ${isCompleted ? 'bg-emerald-500 text-white' : isSkipped ? 'bg-slate-300 text-slate-500' : 'bg-white text-slate-600'}`}>{isCompleted ? <i className="fa-solid fa-check"></i> : isSkipped ? <i className="fa-solid fa-ban"></i> : icon}</div>
-                                <div><h4 className={`font-bold ${isSkipped ? 'text-slate-500 line-through' : 'text-slate-800'}`}>{title}</h4><p className={`text-[11px] font-bold uppercase tracking-wider mt-0.5 ${isCompleted ? 'text-emerald-600' : isSkipped ? 'text-slate-400' : 'text-slate-500'}`}>{isCompleted ? 'บันทึกสำเร็จ' : isSkipped ? 'ไม่ได้ทำ' : fallbackStatus}</p></div>
-                            </div>
-                            <div className="flex flex-col gap-1.5 items-end ml-2">
-                                <button onClick={toggleSkip} className={`text-[10px] font-bold px-3 py-1 rounded-lg transition-colors ${isSkipped ? 'bg-slate-700 text-white shadow-sm' : 'bg-slate-200 text-slate-600'}`}>{isSkipped ? 'ยกเลิก' : 'ไม่ได้ทำ'}</button>
-                                {type !== 'workout' && <button onClick={toggleComplete} disabled={isSkipped} className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-colors disabled:opacity-50 ${isCompleted ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-600 text-white shadow-sm'}`}>{isCompleted ? 'ยกเลิก' : 'ทำแล้ว'}</button>}
-                                {type === 'workout' && !isSkipped && <button onClick={() => setActiveModal('workout')} className={`text-[10px] font-bold px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1 ${isCompleted ? 'bg-emerald-100 text-emerald-700' : 'bg-indigo-50 text-indigo-600 border border-indigo-200'}`}><i className="fa-solid fa-bolt text-[9px]"></i> {isCompleted ? 'ดูผล' : 'เริ่มเลย'}</button>}
-                            </div>
-                        </div>
-                        {isSkipped && <div className="w-full pt-2 border-t border-slate-200/60 mt-1"><input type="text" value={data?.reason || ''} onChange={e=>updateCurrentLog(p=>{let n={...p}; if(type==='workout')n.workout.reason=e.target.value; else if(type==='cardioMorning')n.cardio.morning.reason=e.target.value; else n.cardio.postWorkout.reason=e.target.value; return n;})} placeholder={`ระบุเหตุผลที่ไม่ได้${title}...`} className="w-full text-xs p-2.5 bg-white border border-slate-200 rounded-lg outline-none font-medium" /></div>}
-                    </div>
-                );
-            };
-
-            return (
-                <div className="space-y-6 pb-20 animate-in fade-in duration-500">
-                    <div className="bg-white rounded-3xl p-4 border border-slate-100 shadow-sm space-y-4">
-                        <div className="flex justify-between items-center"><h3 className="font-bold text-slate-800 text-sm flex items-center gap-2"><i className="fa-regular fa-calendar text-blue-500"></i> ปฏิทิน & Streak</h3><input type="date" value={selectedDate} onChange={e=>setSelectedDate(e.target.value)} className="text-xs bg-slate-50 text-slate-600 p-1.5 rounded-lg border border-slate-200 outline-none font-bold" /></div>
-                        <div className="flex justify-between items-center gap-1">
-                            {weekDays.map((dateStr, i) => {
-                                const isSelected = dateStr === selectedDate; const isToday = dateStr === new Date().toISOString().split('T')[0];
-                                const hasData = logs[dateStr]?.workout?.status === 'completed' || calculateDailyNutrition(logs[dateStr] || {}).kcal > 0;
-                                return (
-                                    <button key={dateStr} onClick={() => setSelectedDate(dateStr)} className={`flex flex-col items-center justify-center w-10 h-12 rounded-xl transition-all relative ${isSelected ? 'bg-blue-600 text-white shadow-md shadow-blue-200' : isToday ? 'bg-blue-50 text-blue-600 border border-blue-200' : 'bg-transparent text-slate-500 hover:bg-slate-50'}`}>
-                                        <span className="text-[10px] font-bold mb-0.5">{dayNames[i]}</span><span className={`text-sm font-black ${isSelected ? 'text-white' : 'text-slate-800'}`}>{new Date(dateStr).getDate()}</span>
-                                        {hasData && <div className={`absolute bottom-1 w-1 h-1 rounded-full ${isSelected?'bg-white':'bg-emerald-500'}`}></div>}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        <div className="bg-slate-50 rounded-xl p-3 flex justify-between items-center border border-slate-100">
-                            <div className="flex items-center gap-3"><div className="text-2xl">🔥</div><div><div className="text-[10px] text-slate-500 font-bold uppercase">Current Streak</div><div className="text-sm font-black text-orange-500">{streaks.current} วัน</div></div></div>
-                            <div className="text-right"><div className="text-[10px] text-slate-500 font-bold uppercase">Max Streak 🏆</div><div className="text-sm font-black text-slate-800">{streaks.max} วัน</div></div>
-                        </div>
-                    </div>
-
-                    <div className="bg-gradient-to-r from-blue-50 to-slate-50 rounded-3xl p-4 border border-blue-100 flex items-center gap-4 relative overflow-hidden shadow-sm">
-                        <div className="absolute top-0 right-0 w-32 h-32 bg-blue-200/40 rounded-full blur-3xl -translate-y-1/2 translate-x-1/4"></div>
-                        <ChibiCoach state={aiState} message={<div className="text-sm"><strong className="text-blue-700 block mb-1">{coach?.name || 'Coach'} Says...</strong>{aiMessage}</div>} coachProfile={coach} className="relative z-10" />
-                    </div>
-
-                    <div className="bg-slate-900 rounded-3xl p-5 shadow-lg text-white space-y-4 relative overflow-hidden">
-                        <div className="absolute top-0 right-0 w-40 h-40 bg-violet-500/30 rounded-full blur-3xl -translate-y-1/2 translate-x-1/4"></div>
-                        <div className="flex justify-between items-center relative z-10"><h3 className="font-bold flex items-center gap-2"><i className="fa-solid fa-chart-pie text-violet-400"></i> โภชนาการวันนี้</h3></div>
-                        <div className="bg-slate-800/80 backdrop-blur-md rounded-2xl p-4 flex items-center justify-between border border-slate-700 relative z-10 shadow-inner">
-                            <div><div className="text-xs text-slate-400 font-bold mb-1">พลังงานรวม (Calories)</div><div className="text-3xl font-black">{dailyActual.kcal} <span className="text-sm font-normal text-slate-400">kcal</span></div></div>
-                            <div className="text-right">
-                                {targets.calories > 0 && <React.Fragment><div className="text-[10px] text-slate-400 font-bold mb-0.5">เป้าหมาย (Goal)</div><div className="text-sm font-bold text-emerald-400 mb-2">{targets.calories} kcal</div></React.Fragment>}
-                                <div className="text-[10px] text-slate-400 font-bold mb-0.5">โปรตีน (Protein)</div><div className="text-sm font-bold text-blue-400">{dailyActual.p}g {targets.protein > 0 ? `/ ${targets.protein}g` : ''}</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm space-y-3">
-                        <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2"><i className="fa-solid fa-utensils text-orange-500"></i> ตารางอาหารวันนี้</h3>
-                        {renderMeal('meal1', 'มื้อที่ 1', '16:00')}
-                        {renderMeal('meal2', 'มื้อที่ 2', '20:30')}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="bg-white rounded-3xl p-4 border border-slate-100 shadow-sm flex flex-col justify-between">
-                            <div className="text-sm text-slate-600 font-bold flex items-center gap-2 mb-3">⚖️ น้ำหนัก (Weight)</div>
-                            <div className="flex items-center gap-2"><input type="number" value={currentLog.bodyWeight || ''} onChange={e => updateCurrentLog(p => ({...p, bodyWeight: e.target.value}))} placeholder="0.0" className="w-full text-center p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-black text-lg text-slate-800 outline-none focus:border-blue-400" /><span className="text-xs font-bold text-slate-400">kg</span></div>
-                        </div>
-                        <div className="bg-white rounded-3xl p-4 border border-slate-100 shadow-sm flex flex-col justify-between">
-                            <div className="text-sm text-slate-600 font-bold flex items-center gap-2 mb-3">😴 การนอน (Rest)</div>
-                            <div className="space-y-2.5">
-                                <div className="flex items-center justify-between gap-2"><span className="text-[10px] font-bold text-slate-400">เข้านอน</span><div className="relative"><input type="text" value={currentLog.sleep?.bed || ""} onChange={e => handleTimeChange(e, ['sleep', 'bed'])} placeholder="22:00" maxLength="5" className="time-input pl-6 pr-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 outline-none w-24 text-center" /><i className="fa-regular fa-clock absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400"></i></div></div>
-                                <div className="flex items-center justify-between gap-2"><span className="text-[10px] font-bold text-slate-400">ตื่นนอน</span><div className="relative"><input type="text" value={currentLog.sleep?.wake || ""} onChange={e => handleTimeChange(e, ['sleep', 'wake'])} placeholder="06:00" maxLength="5" className="time-input pl-6 pr-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 outline-none w-24 text-center" /><i className="fa-regular fa-clock absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-slate-400"></i></div></div>
-                            </div>
-                        </div>
-                        <div className="bg-white rounded-3xl p-4 border border-slate-100 shadow-sm col-span-2">
-                            <div className="text-sm text-slate-600 font-bold flex items-center gap-2 mb-3">💧 ดื่มน้ำ (Water)</div>
-                            <div className="flex flex-col gap-3">
-                                <div className="flex justify-between items-center bg-slate-50 p-2 rounded-xl border border-slate-100"><div className="text-xs font-bold text-slate-600 flex items-center gap-2"><i className="fa-solid fa-bottle-water text-blue-400 text-base w-4"></i> ขวดเล็ก <span className="text-[10px] text-slate-400 font-normal">~600ml</span></div><div className="flex items-center gap-3"><button onClick={()=>updateWater('small', -1)} className="w-7 h-7 rounded-full bg-white border border-slate-200 font-bold flex items-center justify-center">-</button><div className="text-lg font-black text-blue-500 w-6 text-center">{currentLog.water?.small || 0}</div><button onClick={()=>updateWater('small', 1)} className="w-7 h-7 rounded-full bg-blue-100 text-blue-600 font-bold flex items-center justify-center">+</button></div></div>
-                                <div className="flex justify-between items-center bg-slate-50 p-2 rounded-xl border border-slate-100"><div className="text-xs font-bold text-slate-600 flex items-center gap-2"><i className="fa-solid fa-jug-detergent text-blue-500 text-base w-4"></i> ขวดใหญ่ <span className="text-[10px] text-slate-400 font-normal">~1.5L</span></div><div className="flex items-center gap-3"><button onClick={()=>updateWater('large', -1)} className="w-7 h-7 rounded-full bg-white border border-slate-200 font-bold flex items-center justify-center">-</button><div className="text-lg font-black text-blue-500 w-6 text-center">{currentLog.water?.large || 0}</div><button onClick={()=>updateWater('large', 1)} className="w-7 h-7 rounded-full bg-blue-100 text-blue-600 font-bold flex items-center justify-center">+</button></div></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm space-y-3 relative overflow-hidden">
-                        <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-50 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 pointer-events-none"></div>
-                        <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2 relative z-10"><i className="fa-solid fa-bolt text-indigo-500"></i> การฝึกซ้อม (Workout)</h3>
-                        <div className="mb-3 bg-slate-50 p-3 rounded-2xl border border-slate-100 flex gap-3 items-center relative z-10">
-                            <div className="text-2xl">{recovery.status==='green'?'🟢':recovery.status==='yellow'?'🟡':'🔴'}</div>
-                            <div><div className="text-xs font-bold text-slate-800">{recovery.label}</div><div className="text-[10px] text-slate-500">{recovery.message}</div></div>
-                        </div>
-                        <div className="relative z-10">{renderWorkoutOrCardio('workout', 'เวทเทรนนิ่ง', '💪', currentLog.workout, 'พร้อมวิเคราะห์ด้วย AI')}</div>
-                    </div>
-
-                    <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm space-y-3">
-                        <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2"><i className="fa-solid fa-shoe-prints text-sky-500"></i> คาร์ดิโอ (Cardio)</h3>
-                        {renderWorkoutOrCardio('cardioMorning', `วิ่งตอนเช้า ${isCardioDay ? '(30-60 นาที)' : ''}`, '🌅', cardioData.morning, isCardioDay ? 'รอเริ่ม' : 'วันพัก (ข้ามได้)')}
-                        {renderWorkoutOrCardio('cardioPost', `เดินเบาๆ หลังเวท ${isCardioDay ? '(30 นาที)' : ''}`, '💦', cardioData.postWorkout, isCardioDay ? 'รอเริ่ม' : 'วันพัก (ข้ามได้)')}
-                    </div>
-
-                    {editingMealKey && <FoodEditorModal mealKey={editingMealKey} currentLog={currentLog} updateCurrentLog={updateCurrentLog} onClose={() => setEditingMealKey(null)} addCustomFood={addCustomFood} />}
-                </div>
-            );
-        };
-
-        const RechartsObj = window.Recharts || {};
-        const { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } = RechartsObj;
-
-        const ProgressDashboard = ({ logs, profile }) => {
-            const [timeRange, setTimeRange] = React.useState('30d');
-            const [selectedExercise, setSelectedExercise] = React.useState('');
-
-            const processedData = React.useMemo(() => {
-                const sortedDates = Object.keys(logs).sort(); if (sortedDates.length === 0) return { isEmpty: true };
-                let startDateStr = sortedDates[0]; let endDateStr = new Date().toISOString().split('T')[0];
-                if (timeRange !== 'all') { const d = new Date(); d.setDate(d.getDate() - parseInt(timeRange)); startDateStr = d.toISOString().split('T')[0]; }
-                const validDates = sortedDates.filter(d => d >= startDateStr && d <= endDateStr);
-                const validLogs = validDates.map(d => ({ date: d, data: logs[d] }));
-
-                let weightHistory = []; const exerciseMap = {};
-                validLogs.forEach(({date, data}) => {
-                    const displayDate = date.substring(5, 10).replace('-', '/');
-                    const w = parseFloat(data.bodyWeight);
-                    if (w && !isNaN(w)) weightHistory.push({ date: displayDate, weight: w });
-                    if (data.workout?.status === 'completed' && data.workout.exercises) {
-                        data.workout.exercises.forEach(ex => {
-                            if (!exerciseMap[ex.name]) exerciseMap[ex.name] = { name: ex.name, history: [] };
-                            let dailyMax = 0; ex.sets?.forEach(s => { if (s.completed && s.weight) { const sw = parseFloat(s.weight); if(sw > dailyMax) dailyMax = sw; }});
-                            if (dailyMax > 0) exerciseMap[ex.name].history.push({ date: displayDate, maxWeight: dailyMax });
-                        });
-                    }
-                });
-                const insight = generatePersonalInsight(logs, profile); const exList = Object.keys(exerciseMap).sort();
-                return { isEmpty: false, weight: { history: weightHistory }, exercises: exerciseMap, activeExercise: (selectedExercise && exList.includes(selectedExercise)) ? selectedExercise : exList[0], insight };
-            }, [logs, timeRange, selectedExercise, profile]);
-
-            if (processedData.isEmpty) return <div className="text-center py-16 bg-white rounded-3xl shadow-sm mt-4 text-slate-400 font-bold">ยังไม่มีข้อมูลเพียงพอ เริ่มบันทึกกิจกรรมกันเลยค่ะ!</div>;
-
-            return (
-                <div className="space-y-6 pb-24 animate-in fade-in duration-500">
-                    <div className="bg-slate-900 rounded-3xl p-5 shadow-lg border border-slate-800 relative overflow-hidden">
-                        <div className="absolute top-0 right-0 w-40 h-40 bg-blue-500/20 rounded-full blur-3xl"></div>
-                        <h3 className="font-bold text-white text-lg flex items-center gap-2 mb-4 relative z-10"><i className="fa-solid fa-brain text-blue-400"></i> AI วิเคราะห์เชิงลึก</h3>
-                        <div className="relative z-10 space-y-3 text-sm">
-                            <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700 text-emerald-400"><strong className="block text-emerald-300 text-xs mb-1">จุดแข็ง (Strengths)</strong>{processedData.insight.strengths.length > 0 ? processedData.insight.strengths.map((s,i)=><div key={i}>• {s}</div>) : '-'}</div>
-                            <div className="bg-slate-800/80 p-3 rounded-xl border border-slate-700 text-rose-400"><strong className="block text-rose-300 text-xs mb-1">จุดที่ควรปรับปรุง (Areas for Improvement)</strong>{processedData.insight.weaknesses.length > 0 ? processedData.insight.weaknesses.map((w,i)=><div key={i}>• {w}</div>) : '-'}</div>
-                            <div className="bg-blue-900/50 p-3 rounded-xl border border-blue-800 text-blue-200"><strong className="block text-blue-400 text-xs mb-1">คำแนะนำ (AI Suggestion)</strong>💡 {processedData.insight.advice}</div>
-                        </div>
-                    </div>
-                    
-                    <div className="bg-white p-2 rounded-2xl flex shadow-sm border border-slate-100 overflow-x-auto hide-scrollbar">
-                        {[{id:'7d',l:'7 วัน'},{id:'30d',l:'30 วัน'},{id:'all',l:'ทั้งหมด'}].map(t => <button key={t.id} onClick={()=>setTimeRange(t.id)} className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all ${timeRange === t.id ? 'bg-slate-800 text-white shadow-md' : 'text-slate-500 hover:bg-slate-50'}`}>{t.l}</button>)}
-                    </div>
-
-                    <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-sm">
-                        <h3 className="font-bold text-slate-800 text-sm mb-4">💪 ความก้าวหน้าท่าฝึกเวท</h3>
-                        {Object.keys(processedData.exercises).length > 0 && LineChart ? (
-                            <React.Fragment>
-                                <select value={processedData.activeExercise} onChange={e=>setSelectedExercise(e.target.value)} className="w-full p-3 mb-4 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-700 outline-none"><option value="">เลือกท่าฝึก</option>{Object.keys(processedData.exercises).map(ex=><option key={ex} value={ex}>{ex}</option>)}</select>
-                                {processedData.exercises[processedData.activeExercise]?.history.length > 0 && (
-                                    <div className="h-48 w-full mt-2">
-                                        <ResponsiveContainer width="100%" height="100%">
-                                            <LineChart data={processedData.exercises[processedData.activeExercise].history} margin={{ left: -25, bottom: 0 }}>
-                                                <XAxis dataKey="date" tick={{fontSize: 10}} axisLine={false} tickLine={false} /> <YAxis tick={{fontSize: 10}} axisLine={false} tickLine={false} /> <Tooltip />
-                                                <Line type="monotone" dataKey="maxWeight" name="น้ำหนัก (kg)" stroke="#8B5CF6" strokeWidth={3} />
-                                            </LineChart>
-                                        </ResponsiveContainer>
-                                    </div>
-                                )}
-                            </React.Fragment>
-                        ) : <div className="text-center py-4 text-slate-400 text-sm">ไม่มีข้อมูลการฝึก</div>}
-                    </div>
-                </div>
-            );
-        };
-
-        const AchievementsDashboard = ({ logs, profile }) => {
-            const achievements = getAchievementsProgress(logs, profile);
-            return (
-                <div className="space-y-4 pb-24 animate-in fade-in duration-500">
-                    <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm text-center">
-                        <div className="text-4xl mb-2">🏆</div><h2 className="font-black text-xl text-slate-800">ความสำเร็จของฉัน</h2><p className="text-xs text-slate-500 font-bold">ปลดล็อกแล้ว {achievements.filter(a=>a.completed).length} / {achievements.length} เหรียญ</p>
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                        {achievements.map(ach => (
-                            <div key={ach.id} className={`p-4 rounded-3xl border transition-all ${ach.completed ? 'bg-gradient-to-br from-amber-50 to-orange-50 border-amber-200 shadow-sm' : 'bg-slate-50 border-slate-100 opacity-70 grayscale'}`}>
-                                <div className="text-3xl mb-2 text-center">{ach.icon}</div>
-                                <h4 className="font-bold text-sm text-center text-slate-800 mb-1 leading-tight">{ach.title}</h4>
-                                <p className="text-[9px] text-center text-slate-500 mb-3 h-6 leading-tight">{ach.desc}</p>
-                                <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden"><div className={`h-full rounded-full ${ach.completed ? 'bg-amber-500' : 'bg-slate-400'}`} style={{width: `${(ach.current/ach.target)*100}%`}}></div></div>
-                                <div className="text-center text-[10px] font-bold text-slate-400 mt-1.5">{ach.current} / {ach.target}</div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            );
-        };
-
-        const ProfileSettingsMenu = ({ user, onClose, coach, setCoach, reminders, setReminders, logs, profile, customFoods, workoutTemplate }) => {
-            const [activeTab, setActiveTab] = React.useState('profile');
-            const [coachName, setCoachName] = React.useState(coach?.name || 'โค้ชส่วนตัว');
-
-            const handleExport = () => {
-                const data = { settings: { profile, coach, customFoods, workoutTemplate, reminders }, logs };
-                const blob = new Blob([JSON.stringify(data)], {type: "application/json"});
-                const url = URL.createObjectURL(blob); const a = document.createElement('a');
-                a.href = url; a.download = `mdr_backup_${new Date().toISOString().split('T')[0]}.json`; a.click();
-            };
-
-            const handleImport = (e) => {
-                const file = e.target.files[0]; if(!file) return;
-                const reader = new FileReader();
-                reader.onload = (event) => {
-                    try {
-                        const data = JSON.parse(event.target.result);
-                        if(data.logs) localStorage.setItem('mdr_logs', JSON.stringify(data.logs));
-                        if(data.settings?.profile) localStorage.setItem('mdr_profile', JSON.stringify(data.settings.profile));
-                        alert("กู้คืนข้อมูลสำเร็จ!");
-                        window.location.reload();
-                    } catch(err) { alert("ไฟล์ข้อมูลไม่ถูกต้อง"); }
-                };
-                reader.readAsText(file);
-            };
-
-            return (
-                <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 modal-overlay">
-                    <div className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg h-[90vh] sm:h-auto max-h-[90vh] overflow-hidden flex flex-col modal-content">
-                        <div className="bg-white p-4 border-b border-slate-100 flex justify-between items-center shrink-0">
-                            <h3 className="font-bold text-lg text-slate-800">ตั้งค่า</h3>
-                            <button onClick={onClose} className="w-8 h-8 bg-slate-100 rounded-full flex items-center justify-center text-slate-500"><i className="fa-solid fa-xmark"></i></button>
-                        </div>
-                        <div className="flex border-b border-slate-100 shrink-0 overflow-x-auto hide-scrollbar">
-                            <button onClick={()=>setActiveTab('profile')} className={`flex-1 min-w-[80px] py-3 text-xs font-bold border-b-2 transition-colors ${activeTab === 'profile' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500'}`}>บัญชี</button>
-                            <button onClick={()=>setActiveTab('coach')} className={`flex-1 min-w-[80px] py-3 text-xs font-bold border-b-2 transition-colors ${activeTab === 'coach' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500'}`}>🤖 โค้ช</button>
-                            <button onClick={()=>setActiveTab('backup')} className={`flex-1 min-w-[80px] py-3 text-xs font-bold border-b-2 transition-colors ${activeTab === 'backup' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500'}`}>💾 สำรองข้อมูล</button>
-                        </div>
-                        <div className="p-5 overflow-y-auto custom-scrollbar flex-1">
-                            {activeTab === 'profile' && (
-                                <div className="space-y-6 text-center">
-                                    <div className="w-20 h-20 bg-slate-100 rounded-full mx-auto flex items-center justify-center text-3xl mb-3">👤</div>
-                                    <p className="text-xs text-slate-500 font-medium">โหมดการใช้งาน: Local Storage / Web Cloud</p>
-                                    <button onClick={onClose} className="w-full py-3.5 bg-slate-800 text-white font-bold rounded-xl">ปิดหน้าต่าง</button>
-                                </div>
-                            )}
-                            {activeTab === 'coach' && (
-                                <div className="space-y-5">
-                                    <div><label className="block text-sm font-bold text-slate-700 mb-1">ชื่อโค้ช</label><div className="flex gap-2"><input type="text" value={coachName} onChange={(e)=>setCoachName(e.target.value)} className="flex-1 p-3 bg-slate-50 border border-slate-200 rounded-xl outline-none text-sm" /><button onClick={()=>{setCoach({...coach, name: coachName}); localStorage.setItem('mdr_coach', JSON.stringify({...coach, name: coachName})); alert('บันทึกชื่อเรียบร้อย!');}} className="bg-blue-600 text-white px-4 rounded-xl text-sm font-bold">บันทึก</button></div></div>
-                                </div>
-                            )}
-                            {activeTab === 'backup' && (
-                                <div className="space-y-4">
-                                    <div className="text-sm text-slate-500 font-bold mb-2"><i className="fa-solid fa-cloud-arrow-down text-blue-500"></i> สำรองข้อมูลส่วนตัว</div>
-                                    <button onClick={handleExport} className="w-full py-3 bg-slate-800 text-white font-bold rounded-xl flex items-center justify-center gap-2 shadow-sm"><i className="fa-solid fa-download"></i> สำรองข้อมูล (Export JSON)</button>
-                                    <div className="relative mt-2">
-                                        <input type="file" accept=".json" onChange={handleImport} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
-                                        <button className="w-full py-3 bg-white border border-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-2 pointer-events-none"><i className="fa-solid fa-upload"></i> กู้คืนข้อมูล (Import JSON)</button>
+                                    <div className="divide-y divide-slate-100">
+                                        {activeEx.sets.map((set, setIdx) => (
+                                            <div key={set.id} className={`grid grid-cols-12 gap-2 p-3 items-center transition-colors ${set.completed ? 'bg-green-50/30' : ''}`}>
+                                                <div className="col-span-2 text-center font-bold text-slate-400">{setIdx + 1}</div>
+                                                <div className="col-span-3"><input type="number" placeholder="-" value={set.weight} onChange={(e) => handleUpdateSet(activeExerciseIdx, setIdx, 'weight', e.target.value)} className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-2 text-center text-sm font-bold text-slate-700 outline-none focus:border-blue-500 focus:bg-white transition-all shadow-inner" /></div>
+                                                <div className="col-span-3"><input type="number" placeholder="-" value={set.reps} onChange={(e) => handleUpdateSet(activeExerciseIdx, setIdx, 'reps', e.target.value)} className="w-full bg-slate-50 border border-slate-200 rounded-lg py-2 px-2 text-center text-sm font-bold text-slate-700 outline-none focus:border-blue-500 focus:bg-white transition-all shadow-inner" /></div>
+                                                <div className="col-span-2 text-center"><select value={set.rpe} onChange={(e) => handleUpdateSet(activeExerciseIdx, setIdx, 'rpe', e.target.value)} className="bg-transparent text-xs font-bold text-slate-600 outline-none appearance-none cursor-pointer"><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></div>
+                                                <div className="col-span-2 text-center"><button onClick={() => toggleSetCompletion(activeExerciseIdx, setIdx)} className={`w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-sm ${set.completed ? 'bg-green-500 text-white scale-110 shadow-green-500/30' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'}`}><i className="fa-solid fa-check"></i></button></div>
+                                            </div>
+                                        ))}
                                     </div>
                                 </div>
-                            )}
+                                <div className="h-8"></div>
+                            </div>
+                        </div>
+                        <div className="absolute bottom-0 left-0 right-0 p-4 bg-white/90 backdrop-blur-md border-t border-slate-100 shadow-[0_-10px_20px_rgba(0,0,0,0.05)] z-20 flex justify-between items-center gap-4">
+                            <div className="flex gap-2">
+                                <button onClick={() => setActiveExerciseIdx(Math.max(0, activeExerciseIdx - 1))} disabled={activeExerciseIdx === 0} className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed hover:bg-slate-200 shadow-sm"><i className="fa-solid fa-chevron-left"></i></button>
+                                <button onClick={() => setActiveExerciseIdx(Math.min(localWorkout.exercises.length - 1, activeExerciseIdx + 1))} disabled={activeExerciseIdx === localWorkout.exercises.length - 1} className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center disabled:opacity-30 disabled:cursor-not-allowed hover:bg-slate-200 shadow-sm"><i className="fa-solid fa-chevron-right"></i></button>
+                            </div>
+                            <button onClick={handleSave} className="flex-1 bg-slate-800 text-white py-3 rounded-xl font-bold shadow-lg hover:bg-slate-700 transition-colors flex items-center justify-center gap-2">บันทึกทั้งหมด <i className="fa-solid fa-check"></i></button>
                         </div>
                     </div>
                 </div>
             );
         };
 
-        // --- MAIN APP ---
         const App = () => {
-            const [activeTab, setActiveTab] = React.useState('daily');
-            const [activeModal, setActiveModal] = React.useState(null);
+            const [logs, setLogs] = React.useState({});
             const [selectedDate, setSelectedDate] = React.useState(new Date().toISOString().split('T')[0]);
+            const [activeTab, setActiveTab] = React.useState('dashboard');
+            const [showFoodModal, setShowFoodModal] = React.useState(null);
+            const [showWorkoutModal, setShowWorkoutModal] = React.useState(false);
+            const [loading, setLoading] = React.useState(true);
+            const [saveSuccess, setSaveSuccess] = React.useState(false);
             
-            // Load Local State
-            const [logs, setLogs] = React.useState(() => {
-                try { return JSON.parse(localStorage.getItem('mdr_logs')) || {}; } catch(e) { return {}; }
-            });
             const [profile, setProfile] = React.useState(() => {
-                try { return JSON.parse(localStorage.getItem('mdr_profile')) || { isSetup: true, currentWeight: 70, height: 170, age: 30, sex: 'male', activityLevel: 'light', goal: 'fat_loss' }; } catch(e) { return {}; }
+                const saved = localStorage.getItem('dailyResetProfile');
+                return saved ? JSON.parse(saved) : {
+                    userId: 'user1', name: 'คุณ', age: 30, sex: 'male', height: 175, currentWeight: 75, targetWeight: 70, activityLevel: 'light', goal: 'fat_loss'
+                };
             });
-            const [coach, setCoach] = React.useState(() => {
-                try { return JSON.parse(localStorage.getItem('mdr_coach')) || { name: 'โค้ชส่วนตัว' }; } catch(e) { return { name: 'โค้ชส่วนตัว' }; }
+            const [coachProfile, setCoachProfile] = React.useState(() => {
+                const saved = localStorage.getItem('dailyResetCoach');
+                return saved ? JSON.parse(saved) : {
+                    name: 'โค้ชชิบิ', style: 'เป็นกันเอง, กระตือรือร้น', focus: 'strength', imageUrl: 'image_d1775f.png',
+                    images: {
+                        welcome: { url: 'image_d1775f.png', desc: 'ยิ้มทักทาย' }, workout: { url: 'image_d1775f.png', desc: 'ใส่ชุดกีฬาเบ่งกล้าม' },
+                        complete: { url: 'image_d1775f.png', desc: 'ชูถ้วยรางวัล' }, rest: { url: 'image_d1775f.png', desc: 'ใส่ชุดนอน' },
+                        encouragement: { url: 'image_d1775f.png', desc: 'ทำหน้าจริงจัง' }
+                    }
+                };
             });
-            const [customFoods, setCustomFoods] = React.useState({});
-            const [reminders, setReminders] = React.useState(DEFAULT_REMINDERS);
+            const [coachMessage, setCoachMessage] = React.useState({ text: "สวัสดีค่ะ! พร้อมลุยเป้าหมายวันนี้รึยังคะ? 💪", state: 'welcome' });
 
-            // Sync with LocalStorage
+            const handleSaveProfile = (e) => {
+                e.preventDefault();
+                localStorage.setItem('dailyResetProfile', JSON.stringify(profile));
+                localStorage.setItem('dailyResetCoach', JSON.stringify(coachProfile));
+                setSaveSuccess(true);
+                setTimeout(() => setSaveSuccess(false), 3000);
+            };
+
+            const ensureDailyLog = (dateStr) => {
+                setLogs(prev => {
+                    if (prev[dateStr]) return prev;
+                    return { ...prev, [dateStr]: JSON.parse(JSON.stringify(DEFAULT_SCHEDULE)) };
+                });
+            };
+
+            // Setup and initialization
             React.useEffect(() => {
-                localStorage.setItem('mdr_logs', JSON.stringify(logs));
-            }, [logs]);
+                ensureDailyLog(selectedDate);
+                const storedLogs = localStorage.getItem('dailyResetLogs');
+                if (storedLogs) {
+                    const parsed = JSON.parse(storedLogs);
+                    setLogs(parsed);
+                } else {
+                    const seed = {};
+                    for(let i=0; i<5; i++) {
+                        let d = new Date(); d.setDate(d.getDate()-i);
+                        seed[d.toISOString().split('T')[0]] = JSON.parse(JSON.stringify(DEFAULT_SCHEDULE));
+                    }
+                    setLogs(seed);
+                }
+                const storedCustomFoods = localStorage.getItem('customFoods');
+                if (storedCustomFoods) GLOBAL_CUSTOM_FOODS = JSON.parse(storedCustomFoods);
+                setLoading(false);
+            }, []);
 
-            const currentLog = React.useMemo(() => {
-                return logs[selectedDate] || JSON.parse(JSON.stringify(DEFAULT_SCHEDULE));
-            }, [logs, selectedDate]);
+            React.useEffect(() => {
+                if(!loading) localStorage.setItem('dailyResetLogs', JSON.stringify(logs));
+            }, [logs, loading]);
+
+            React.useEffect(() => {
+                if(!loading) ensureDailyLog(selectedDate);
+                updateCoachMessage();
+            }, [selectedDate, logs, loading]);
 
             const updateCurrentLog = (updater) => {
-                setLogs(prev => {
-                    const existing = prev[selectedDate] || JSON.parse(JSON.stringify(DEFAULT_SCHEDULE));
-                    const updated = typeof updater === 'function' ? updater(existing) : updater;
-                    return { ...prev, [selectedDate]: updated };
+                setLogs(prev => ({ ...prev, [selectedDate]: typeof updater === 'function' ? updater(prev[selectedDate] || JSON.parse(JSON.stringify(DEFAULT_SCHEDULE))) : updater }));
+            };
+
+            const addCustomFood = (id, data) => { GLOBAL_CUSTOM_FOODS[id] = data; localStorage.setItem('customFoods', JSON.stringify(GLOBAL_CUSTOM_FOODS)); };
+
+            const updateCoachMessage = () => {
+                const currentLog = logs[selectedDate] || JSON.parse(JSON.stringify(DEFAULT_SCHEDULE));
+                let newState = 'welcome', newMsg = `วันที่ ${new Date(selectedDate).toLocaleDateString('th-TH')} พร้อมลุยค่ะ!`;
+                const nut = calculateDailyNutrition(currentLog);
+                const tgt = calculateTargets(calculateTDEE(calculateBMR(profile.currentWeight, profile.height, profile.age, profile.sex), profile.activityLevel), profile.currentWeight, profile.goal);
+                
+                if (currentLog.workout?.status === 'completed' && currentLog.meal1?.status === 'completed' && currentLog.meal2?.status === 'completed') {
+                    newState = 'complete'; newMsg = 'สุดยอดมากค่ะ! วันนี้ทำครบทุกเป้าหมายเลย พักผ่อนให้เต็มที่นะคะ 🌟';
+                } else if (currentLog.workout?.status === 'completed') {
+                    newState = 'workout'; newMsg = 'ฝึกเสร็จแล้ว เก่งมากค่ะ! อย่าลืมเติมโปรตีนให้ถึงเป้านะคะ 💪';
+                } else if (nut.p >= tgt.protein * 0.9) {
+                    newState = 'complete'; newMsg = 'โปรตีนถึงเป้าแล้ว! กล้ามเนื้อซ่อมแซมเต็มที่แน่นอนค่ะ 🥩';
+                } else {
+                    const recovery = analyzeRecovery(logs, selectedDate);
+                    newState = recovery.coach; newMsg = recovery.message;
+                }
+                setCoachMessage({ text: newMsg, state: newState });
+            };
+
+            const toggleStatus = (section, itemPath) => {
+                updateCurrentLog(prev => {
+                    const updated = { ...prev };
+                    if (itemPath) {
+                        const [main, sub] = itemPath.split('.');
+                        updated[main][sub].status = updated[main][sub].status === 'completed' ? 'pending' : 'completed';
+                    } else {
+                        updated[section].status = updated[section].status === 'completed' ? 'pending' : 'completed';
+                    }
+                    return updated;
                 });
             };
 
-            const addCustomFood = (id, foodData) => {
-                GLOBAL_CUSTOM_FOODS[id] = foodData;
-                setCustomFoods(prev => ({ ...prev, [id]: foodData }));
-            };
+            if (loading) return <div className="min-h-screen flex items-center justify-center bg-slate-50"><div className="w-12 h-12 border-4 border-blue-200 border-t-blue-500 rounded-full animate-spin"></div></div>;
 
-            const dailyActual = React.useMemo(() => calculateDailyNutrition(currentLog), [currentLog]);
+            const currentLog = logs[selectedDate] || JSON.parse(JSON.stringify(DEFAULT_SCHEDULE));
             const bmr = calculateBMR(profile.currentWeight, profile.height, profile.age, profile.sex);
             const tdee = calculateTDEE(bmr, profile.activityLevel);
             const targets = calculateTargets(tdee, profile.currentWeight, profile.goal);
+            const nutrition = calculateDailyNutrition(currentLog);
 
             return (
-                <div className="max-w-md mx-auto min-h-screen px-4 pt-4 pb-20 relative">
-                    <div className="flex justify-between items-center mb-5 bg-white p-4 rounded-3xl border border-slate-100 shadow-sm">
-                        <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black text-lg shadow-md shadow-blue-200">M</div>
-                            <div><h1 className="font-black text-slate-800 text-base leading-tight">MY DAILY RESET</h1><p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Fitness & Daily Log</p></div>
+                <div className="max-w-3xl mx-auto min-h-screen flex flex-col relative bg-slate-50 shadow-xl sm:border-x border-slate-200">
+                    {/* Header */}
+                    <div className="bg-slate-800 text-white p-4 sm:p-5 sticky top-0 z-40 shadow-md">
+                        <div className="flex justify-between items-center mb-4">
+                            <div>
+                                <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white/90">MY DAILY <span className="text-blue-400">RESET</span></h1>
+                                <div className="text-[10px] sm:text-xs text-blue-200/60 font-medium tracking-widest uppercase">Fitness & Nutrition Hub</div>
+                            </div>
+                            <div className="flex gap-2">
+                                <button onClick={() => alert("ระบบแจ้งเตือนกำลังอยู่ในการพัฒนาค่ะ")} className="w-10 h-10 rounded-full bg-slate-700/50 flex items-center justify-center text-blue-300 hover:bg-slate-600 transition-colors shadow-inner"><i className="fa-solid fa-bell"></i></button>
+                                <button onClick={() => setActiveTab('settings')} className="w-10 h-10 rounded-full bg-slate-700/50 flex items-center justify-center text-blue-300 hover:bg-slate-600 transition-colors shadow-inner"><i className="fa-solid fa-gear"></i></button>
+                            </div>
                         </div>
-                        <button onClick={() => setActiveModal('profile')} className="w-9 h-9 bg-slate-50 border border-slate-200 rounded-full flex items-center justify-center text-slate-600 shadow-sm"><i className="fa-solid fa-gear text-sm"></i></button>
+                        
+                        <div className="flex items-center justify-between bg-slate-900/50 p-2 sm:p-3 rounded-2xl border border-slate-700/50 shadow-inner">
+                            <button onClick={() => { let d = new Date(selectedDate); d.setDate(d.getDate() - 1); setSelectedDate(d.toISOString().split('T')[0]); }} className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-white transition-colors"><i className="fa-solid fa-chevron-left"></i></button>
+                            <div className="text-center">
+                                <div className="text-xs text-slate-400 font-medium">{new Date(selectedDate).toLocaleDateString('th-TH', { weekday: 'long' })}</div>
+                                <div className="font-bold text-sm sm:text-base">{new Date(selectedDate).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' })}</div>
+                            </div>
+                            <button onClick={() => { let d = new Date(selectedDate); d.setDate(d.getDate() + 1); setSelectedDate(d.toISOString().split('T')[0]); }} className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-white transition-colors"><i className="fa-solid fa-chevron-right"></i></button>
+                        </div>
                     </div>
 
-                    {activeTab === 'daily' && <DailyDashboard currentLog={currentLog} updateCurrentLog={updateCurrentLog} setActiveModal={setActiveModal} dailyActual={dailyActual} targets={targets} selectedDate={selectedDate} setSelectedDate={setSelectedDate} coach={coach} logs={logs} addCustomFood={addCustomFood} />}
-                    {activeTab === 'progress' && <ProgressDashboard logs={logs} profile={profile} />}
-                    {activeTab === 'achievements' && <AchievementsDashboard logs={logs} profile={profile} />}
+                    <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-5 space-y-6 bg-slate-50 pb-32">
+                        {/* Coach Chibi */}
+                        <div className="mb-2">
+                            <ChibiCoach state={coachMessage.state} message={coachMessage.text} coachProfile={coachProfile} />
+                        </div>
 
-                    <div className="fixed bottom-0 left-0 right-0 bg-white/90 backdrop-blur-md border-t border-slate-100 px-6 py-2.5 z-40 max-w-md mx-auto flex justify-around items-center">
-                        <button onClick={() => setActiveTab('daily')} className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'daily' ? 'text-blue-600' : 'text-slate-400'}`}><i className="fa-solid fa-house text-lg"></i><span className="text-[10px] font-bold">บันทึกวัน</span></button>
-                        <button onClick={() => setActiveTab('progress')} className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'progress' ? 'text-blue-600' : 'text-slate-400'}`}><i className="fa-solid fa-chart-line text-lg"></i><span className="text-[10px] font-bold">ความก้าวหน้า</span></button>
-                        <button onClick={() => setActiveTab('achievements')} className={`flex flex-col items-center gap-1 transition-colors ${activeTab === 'achievements' ? 'text-blue-600' : 'text-slate-400'}`}><i className="fa-solid fa-trophy text-lg"></i><span className="text-[10px] font-bold">เหรียญรางวัล</span></button>
-                    </div>
+                        {activeTab === 'dashboard' && (
+                            <>
+                                {/* Nutrition Summary Widget */}
+                                <div className="bg-white p-5 rounded-3xl shadow-sm border border-slate-100 relative overflow-hidden">
+                                    <div className="absolute top-0 right-0 w-32 h-32 bg-blue-50 rounded-bl-full -z-10 opacity-50"></div>
+                                    <h2 className="text-sm font-bold text-slate-800 mb-4 flex items-center gap-2"><i className="fa-solid fa-chart-pie text-orange-500"></i> สรุปโภชนาการวันนี้</h2>
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 shadow-inner">
+                                            <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">พลังงาน (Calories)</div>
+                                            <div className="flex items-end gap-1 mb-2">
+                                                <span className={`text-2xl font-black ${nutrition.kcal > targets.calories ? 'text-rose-500' : 'text-slate-800'}`}>{nutrition.kcal}</span>
+                                                <span className="text-xs text-slate-500 font-medium pb-1">/ {targets.calories} kcal</span>
+                                            </div>
+                                            <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                                <div className={`h-full rounded-full transition-all duration-1000 ${nutrition.kcal > targets.calories ? 'bg-rose-500' : 'bg-orange-400'}`} style={{ width: `${Math.min((nutrition.kcal / (targets.calories||1)) * 100, 100)}%` }}></div>
+                                            </div>
+                                        </div>
+                                        <div className="bg-slate-50 p-4 rounded-2xl border border-slate-100 shadow-inner">
+                                            <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">โปรตีน (Protein)</div>
+                                            <div className="flex items-end gap-1 mb-2">
+                                                <span className="text-2xl font-black text-blue-600">{nutrition.p}</span>
+                                                <span className="text-xs text-slate-500 font-medium pb-1">/ {targets.protein} g</span>
+                                            </div>
+                                            <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                                                <div className="h-full bg-blue-500 rounded-full transition-all duration-1000" style={{ width: `${Math.min((nutrition.p / (targets.protein||1)) * 100, 100)}%` }}></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
 
-                    {activeModal === 'workout' && <WorkoutTrackerModal currentLog={currentLog} updateCurrentLog={updateCurrentLog} logs={logs} selectedDate={selectedDate} onClose={() => setActiveModal(null)} saveWorkoutTemplate={()=>{}} />}
-                    {activeModal === 'profile' && <ProfileSettingsMenu user={{uid: 'local_user'}} onClose={() => setActiveModal(null)} coach={coach} setCoach={setCoach} reminders={reminders} setReminders={setReminders} logs={logs} profile={profile} customFoods={customFoods} workoutTemplate={null} />}
-                </div>
-            );
-        };
+                                {/* Schedule Lists */}
+                                <div className="space-y-4">
+                                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-widest pl-2">Daily Tasks</h3>
+                                    
+                                    {/* Cardio Task */}
+                                    <div className={`bg-white rounded-2xl p-4 border transition-all shadow-sm ${currentLog.cardio?.morning?.status === 'completed' ? 'border-green-200 bg-green-50/20' : 'border-slate-100 hover:border-blue-200'}`}>
+                                        <div className="flex items-center justify-between">
+                                            <div className="flex items-center gap-4">
+                                                <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-500 flex items-center justify-center text-lg"><i className="fa-solid fa-person-running"></i></div>
+                                                <div>
+                                                    <div className="font-bold text-slate-800">Cardio (Fasted)</div>
+                                                    <div className="text-xs text-slate-500">15-20 นาทีหลังตื่นนอน</div>
+                                                </div>
+                                            </div>
+                                            <button onClick={() => toggleStatus('cardio', 'cardio.morning')} className={`w-8 h-8 rounded-full border-2 flex items-center justify-center transition-all ${currentLog.cardio?.morning?.status === 'completed' ? 'bg-green-500 border-green-500 text-white' : 'border-slate-300 text-transparent hover:border-blue-400'}`}>
+                                                <i className="fa-solid fa-check text-xs"></i>
+                                            </button>
+                                        </div>
+                                    </div>
 
-        const root = ReactDOM.createRoot(document.getElementById('root'));
-        root.render(<App />);
-    </script>
-</body>
-</html>
+                                    {/* Meal 1 */}
+                                    <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm relative overflow-hidden">
+                                        {currentLog.meal1?.status === 'completed' && <div className="absolute top-0 right-0 w-16 h-16 bg-green-500/10 rounded-bl-full -z-10"></div>}
+                                        <div className="flex items-center justify-between mb-3">
+                                            <div className="flex items-center gap-4">
+                                                <div className="w-10 h-10 rounded-full bg-orange-50 text-orange-500 flex items-center justify-center text-lg"><i className="fa-solid fa-utensils"></i></div>
+                                                <div>
+                                                    <div className="font-bold text-slate-800">มื้อที่ 1</div>
+                                                    <div className="text-xs text-slate-500"><i className="fa-regular fa-clock"></i> {currentLog.meal1?.time}</div>
+                                                </div>
+                                            </div>
+                                            <div className="flex gap-2">
+                                                <button onClick={() => setShowFoodModal('meal1')} className="px-3 py-1 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold hover:bg-slate-200"><i className="fa-solid fa-pen-to-square"></i></button>
+                                                <button onClick={() => toggleStatus('meal1')} className={`w-8 h-8 rounded-full border-2 flex items-center justify-center transition-all ${currentLog.meal1?.status === 'completed' ? 'bg-green-500 border-green-500 text-white' : 'border-slate-300 text-transparent hover:border-orange-400'}`}>
+                                                    <i className="fa-solid fa-check text-xs"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div className="pl-14 text-xs text-slate-600">
+                                            <div className="font-medium mb-1">{currentLog.meal1?.status === 'completed' ? 'กินจริง:' : 'แผน:'}</div>
+                                            <div className="text-slate-500 italic">{(currentLog.meal1?.status === 'completed' ? currentLog.meal1?.actualFoods : currentLog.meal1?.plannedFoods)?.map(f => `${getFoodDB()[f.id]?.name||f.id}`).join(', ') || '-'}</div>
+                                        </div>
+                                    </div>
+
+                                    {/* Workout Task */}
+                                    <div className="bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl p-5 shadow-lg relative overflow-hidden text-white">
+                                        <div className="absolute right-0 top-1/2 -translate-y-1/2 opacity-10 text-8xl pointer-events-none"><i className="fa-solid fa-dumbbell"></i></div>
+                                        <div className="flex items-center justify-between relative z-10">
+                                            <div className="flex items-center gap-4">
+                                                <div className="w-12 h-12 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center text-xl border border-blue-500/30 backdrop-blur-sm"><i className="fa-solid fa-dumbbell"></i></div>
+                                                <div>
+                                                    <div className="font-black text-lg text-white">Weight Training</div>
+                                                    <div className="text-xs text-blue-200">{currentLog.workout?.exercises?.length || 0} ท่าฝึก</div>
+                                                </div>
+                                            </div>
+                                            <button onClick={() => setShowWorkoutModal(true)} className="px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-xl text-sm font-bold shadow-md transition-colors">
+                                                {currentLog.workout?.status === 'completed' ? 'ดูบันทึก' : 'เริ่มฝึก!'}
+                                            </button>
+                                        </div>
+                                        {currentLog.workout?.status === 'completed' && (
+                                            <div className="mt-4 pt-3 border-t border-slate-700/50 flex justify-between items-center text-xs text-green-400 font-bold">
+                                                <span className="flex items-center gap-1"><i className="fa-solid fa-circle-check"></i> ฝึกเสร็จสิ้น</span>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Meal 2 */}
+                                    <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm relative overflow-hidden">
+                                        {currentLog.meal2?.status === 'completed' && <div className="absolute top-0 right-0 w-16 h-16 bg-green-500/10 rounded-bl-full -z-10"></div>}
+                                        <div className="flex items-center justify-between mb-3">
+                                            <div className="flex items-center gap-4">
+                                                <div className="w-10 h-10 rounded-full bg-orange-50 text-orange-500 flex items-center justify-center text-lg"><i className="fa-solid fa-utensils"></i></div>
+                                                <div>
+                                                    <div className="font-bold text-slate-800">มื้อที่ 2</div>
+                                                    <div className="text-xs text-slate-500"><i className="fa-regular fa-clock"></i> {currentLog.meal2?.time}</div>
+                                                </div>
+                                            </div>
+                                            <div className="flex gap-2">
+                                                <button onClick={() => setShowFoodModal('meal2')} className="px-3 py-1 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold hover:bg-slate-200"><i className="fa-solid fa-pen-to-square"></i></button>
+                                                <button onClick={() => toggleStatus('meal2')} className={`w-8 h-8 rounded-full border-2 flex items-center justify-center transition-all ${currentLog.meal2?.status === 'completed' ? 'bg-green-500 border-green-500 text-white' : 'border-slate-300 text-transparent hover:border-orange-400'}`}>
+                                                    <i className="fa-solid fa-check text-xs"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div className="pl-14 text-xs text-slate-600">
+                                            <div className="font-medium mb-1">{currentLog.meal2?.status === 'completed' ? 'กินจริง:' : 'แผน:'}</div>
+                                            <div className="text-slate-500 italic">{(currentLog.meal2?.status === 'completed' ? currentLog.meal2?.actualFoods : currentLog.meal2?.plannedFoods)?.map(f => `${getFoodDB()[f.id]?.name||f.id}`).join(', ') || '-'}</div>
+                                        </div>
+                                    </div>
+                                    
+                                </div>
+                            </>
+                        )}
+
+                        {activeTab === 'analysis' && (
+                            <div className="space-y-6 animation: fadeIn 0
